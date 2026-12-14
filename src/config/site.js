@@ -30,8 +30,8 @@ export const SITE = Object.freeze({
     {
       id: 'github',
       label: 'GitHub Issues',
-      text: 'tiennm99dev/laisaochodung',
-      href: 'https://github.com/tiennm99dev/laisaochodung/issues',
+      text: 'tiennm99/laisaochodung',
+      href: 'https://github.com/tiennm99/laisaochodung/issues',
     },
     { id: 'email', label: 'Thư điện tử', text: 'tiennm99@outlook.com', href: 'mailto:tiennm99@outlook.com' },
     { id: 'facebook', label: 'Facebook', text: 'tiennm99', href: 'https://www.facebook.com/tiennm99' },

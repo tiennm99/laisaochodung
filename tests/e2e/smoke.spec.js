@@ -81,7 +81,7 @@ test('the app loads, drives, and its pages render without console errors', async
 
   await page.goto('/#/lien-he');
   await expect(page.getByTestId('page-contact')).toBeVisible();
-  await expect(page.getByTestId('contact-github')).toHaveAttribute('href', 'https://github.com/tiennm99dev/laisaochodung/issues');
+  await expect(page.getByTestId('contact-github')).toHaveAttribute('href', 'https://github.com/tiennm99/laisaochodung/issues');
   await expect(page.getByTestId('contact-email')).toHaveAttribute('href', 'mailto:tiennm99@outlook.com');
 
   await expect(page.getByTestId('nav-donate')).toHaveCount(1);
