@@ -4,6 +4,7 @@ import { TICK_HZ } from '../../src/contracts/units.js';
 import { MAX_STEPS_PER_FRAME } from '../../src/game/loop.js';
 import { HUD_HZ } from '../../src/game/session.js';
 import { CONTROL_PRESET_STORAGE_KEY } from '../../src/ui/lib/control-preset-store.js';
+import { startDriving } from './briefing.js';
 
 /**
  * Full runs of tutorial 01 through the shipped build, driven only through the keyboard and read
@@ -191,6 +192,7 @@ async function startRun(page, vehicleId) {
   await page.getByTestId(`vehicle-${vehicleId}`).check();
   await page.getByTestId('map-tutorial-01-co-ban').check();
   await page.getByTestId('start-button').click();
+  await startDriving(page);
   await expect(page.getByTestId('hud')).toBeVisible();
   await expect(page.getByTestId('osm-attribution')).toHaveCount(0);
 }
@@ -424,6 +426,10 @@ test('the car drives tutorial 01 to the finish with every control, signalling it
   await expect(page.getByTestId('result-ended-by')).toHaveText('Về đích');
   await expect(page.getByTestId('result-score')).toHaveText(/^\d+(,\d+)?\/10$/u);
   await expect(page.getByTestId('result-licence')).toHaveText(/^12 → \d+ điểm$/u);
+  // A finished lesson offers the next one, which opens on its own briefing.
+  await page.getByTestId('result-next').click();
+  await expect(page).toHaveURL(/map=tutorial-02-nga-tu&vehicle=car-sedan/u);
+  await expect(page.getByTestId('briefing')).toBeVisible({ timeout: 20_000 });
   expect(problems).toEqual([]);
 });
 

@@ -10,7 +10,8 @@ home page all read it.
 
 The player picks a preset on the home page. It is stored in `localStorage`
 (`laisaochodung.controlPreset`) and fixed for a run; the pause menu shows it and says a change
-applies from the next run. An empty or unknown stored value gives Đơn giản, the default.
+applies from the next run. An empty or unknown stored value gives Đơn giản, the default. Where the
+browser blocks storage, the choice holds until the page is closed or reloaded.
 
 | | Đơn giản (`simple`, default) | Thực tế (`real`) |
 | --- | --- | --- |
@@ -23,9 +24,27 @@ applies from the next run. An empty or unknown stored value gives Đơn giản, 
 `options.assists` and the input options. The auto-cancel reads its turn angle and distance from
 the `turn-signal` rule, so it never switches the indicator off earlier than the scorer requires.
 
+**When a turn signal counts.** The indicator must show the turn until the junction exit, and must have
+been on from 30 m before the junction or for 3 s before entering it; either is enough. So
+switching it on while waiting at a red light counts, and switching it on when moving off does
+not. Right after another junction there is 1.5 s to switch it. The values are game thresholds in
+`data/rules/turn-signal.yaml` ([rules-data.md](rules-data.md#turn-signal-and-stop-line-thresholds)).
+
 **The preset never changes the score.** No assist performs a scored duty: the player still
 signals every turn and lane change, chooses when to brake, and the rules, tiers and penalties are
 the same for both presets.
+
+## Starting and pausing
+
+- A tutorial opens on a briefing: its goal, time limit, rules and the controls it needs (in Lái tự
+  do, a line saying there is no route or finish replaces the goal and the limit). The clock
+  starts with **Bắt đầu lái**, and until then the driving, camera and pause keys do nothing. **Chơi
+  lại** skips the briefing; the pause panel shows it again with **Xem lại hướng dẫn**.
+- A run pauses with Esc, P or the button, and by itself when the window loses focus, the page is
+  hidden, the graphics are interrupted or an upright phone gets the prompt to turn. It never resumes
+  by itself. The pause panel lists the breaches of the run so far.
+- While paused, Esc, P, V and C keep their game use; Space, the arrows and the Page keys work on the
+  panel, so Space presses a focused button and the arrows scroll the list.
 
 ## Camera
 
@@ -97,9 +116,13 @@ them stays readable.
   roll as it opens, and the handbrake's handle tilts up and turns red while applied. The throttle
   grip is held, not twisted: pressing it applies full throttle. The indicator and hazard buttons
   blink while on.
+- **Top left:** the score and, in a scored run, the time left (**Còn lại**), red and bold in the last
+  30 s. In Lái tự do, the number of breaches.
+- Above the limit the speed turns red and **Quá tốc độ** takes the place of "km/h".
 - **Top right:** breach and notice toasts, newest first, under the top-right buttons and clear of
   the controls, the speed panel and the top-left score box. A notice shows for `HUD_NOTICE_S`
-  (`src/game/hud-state.js`), a breach for `TOAST_MS` (`src/ui/lib/toast-stack.js`). On a short
+  (`src/game/hud-state.js`), a breach for `TOAST_MS` (`src/ui/lib/toast-stack.js`);
+  neither ages while the run is paused. On a short
   viewport (under 480 px tall, a landscape phone) there is no room under the buttons, so the
   stack sits in the button row, left of the buttons, and only the newest toast shows, with a "+N"
   count of the others; the result screen lists them all.

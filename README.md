@@ -2,8 +2,9 @@
 
 A browser driving game on Vietnamese traffic law. Pick a car or a scooter, drive a map from
 start to finish through Ho Chi Minh City traffic (mostly motorbikes, some of them reckless), and
-get a score out of 10. Every breach shows its real penalty under Nghị định 168/2024/NĐ-CP, with
-the cited text; a crash someone else caused is a notice, not a deduction.
+get a score out of 10. Every breach shows what was measured, how to do it right and its real penalty
+under Nghị định 168/2024/NĐ-CP, with the cited text; a crash someone else caused is a notice, not a
+deduction. Three tutorials, each with a short briefing, come before the real street.
 
 Controls follow a cabin, left to right: W/S or the arrows to drive and brake, A/D to steer, Q/E
 for the indicators, Z/X for the lights, F for the horn, H for the hazard lights, I/K (or Page
@@ -36,7 +37,7 @@ npm test           # Vitest (Node); TRAFFIC_LONG=1 runs the full traffic seed sw
 | --- | --- |
 | `npm run build` | Builds rules and map data, runs the release gate, then the Vite bundle into `dist/` |
 | `npm run build:rules` / `build:traffic` / `build:maps` | Compiles `data/` YAML into JSON (`src/generated/`, `public/maps/`) |
-| `npm run test:e2e` | Builds, then runs the Playwright tests (smoke, controls, full car and scooter runs of tutorial 01, traffic on `osm-pasteur`, the toast stack on the dev UI preview; about 6 min) against a fresh `vite preview` on port 5179 and, for the traffic diagnostics and the UI preview, `vite` dev on 5180 (both must be free; `E2E_PORT`, `E2E_DEV_PORT` and `E2E_SERVERS` in `playwright.config.js` move or split them) |
+| `npm run test:e2e` | Builds, then runs the Playwright tests (smoke, controls, the briefing, pause and failed-start flow, full car and scooter runs of tutorial 01, traffic on `osm-pasteur`, the toast stack on the dev UI preview; 6 to 15 min, depending on the CPU) against a fresh `vite preview` on port 5179 and, for the traffic diagnostics and the UI preview, `vite` dev on 5180 (both must be free; `E2E_PORT`, `E2E_DEV_PORT` and `E2E_SERVERS` in `playwright.config.js` move or split them) |
 | `npm run fetch:osm` | Refreshes the raw OpenStreetMap extracts (manual) |
 | `npm run release:check` | Release gate: verified legal data, checked sign figures, site settings, credits and their licences, traffic models, OSM licence |
 | `tools/blender/build.sh [key ...]` | Rebuilds the vehicle models with Blender (manual; the GLBs are committed), see [tools/blender/README.md](tools/blender/README.md) |

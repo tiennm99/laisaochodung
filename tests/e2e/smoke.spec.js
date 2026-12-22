@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { KEY_BINDINGS } from '../../src/contracts/controls.js';
 import { CONTROL_PRESET_STORAGE_KEY } from '../../src/ui/lib/control-preset-store.js';
+import { startDriving } from './briefing.js';
 
 /** First key of each action, from the game's own bindings. */
 const KEY = Object.fromEntries(KEY_BINDINGS.map((b) => [b.action, b.keys[0]]));
@@ -53,6 +54,7 @@ test('the app loads, drives, and its pages render without console errors', async
   await page.getByTestId('start-button').click();
 
   await expect(page.getByTestId('play-screen')).toBeVisible();
+  await startDriving(page);
   await expect(page.getByTestId('hud')).toBeVisible();
 
   // The car starts in neutral: the gear-up key puts it in first gear before the throttle can move it.

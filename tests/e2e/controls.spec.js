@@ -4,6 +4,8 @@ import { CAMERA_MODE_STORAGE_KEY } from '../../src/ui/lib/camera-mode-store.js';
 import { CONTROL_PRESET_STORAGE_KEY } from '../../src/ui/lib/control-preset-store.js';
 import { controlLayout, layoutActions } from '../../src/ui/lib/hud-view.js';
 import { badgeFor } from '../../src/ui/lib/key-label.js';
+import { TOAST_MS } from '../../src/ui/lib/toast-stack.js';
+import { startDriving } from './briefing.js';
 import { readToastFit } from './toast-fit.js';
 
 /**
@@ -18,16 +20,18 @@ import { readToastFit } from './toast-fit.js';
 const KEY = Object.fromEntries(KEY_BINDINGS.map((b) => [b.action, b.keys[0]]));
 
 /**
- * Starts a map (tutorial 01 unless named) with a vehicle from the home page.
+ * Starts a tutorial (01 unless named) with a vehicle from the home page and closes its briefing.
  * @param {import('@playwright/test').Page} page Page.
  * @param {'car-sedan' | 'scooter'} vehicleId Vehicle.
- * @param {string} [mapId] Map.
+ * @param {string} [mapId] Tutorial.
+ * @param {{touch?: boolean}} [options] `touch` closes the briefing with a tap.
  */
-async function startRun(page, vehicleId, mapId = 'tutorial-01-co-ban') {
+async function startRun(page, vehicleId, mapId = 'tutorial-01-co-ban', options = {}) {
   await page.goto('/#/');
   await page.getByTestId(`vehicle-${vehicleId}`).check();
   await page.getByTestId(`map-${mapId}`).check();
   await page.getByTestId('start-button').click();
+  await startDriving(page, options);
   await expect(page.getByTestId('hud')).toBeVisible();
   await expect(page.getByTestId('hud-speed')).not.toHaveText('');
 }
@@ -258,6 +262,8 @@ test('the preset chosen on the home page survives a reload and a restart', async
   await expect(page.getByTestId('pause-preset')).toContainText('Điều khiển: Thực tế');
   await page.getByTestId('pause-restart').click();
   await expect(page.getByTestId('pause-overlay')).toHaveCount(0);
+  // The HUD is gone while the new run loads; a key before it is back reaches no run.
+  await expect(page.getByTestId('hud-gear')).toHaveText('N');
   await page.keyboard.press(KEY.gearUp);
   await expect(page.getByTestId('hud-gear')).toHaveText('1');
   await page.keyboard.press(KEY.pause);
@@ -270,10 +276,12 @@ test('the preset chosen on the home page survives a reload and a restart', async
 
 test.describe('touch', () => {
   test.use({ hasTouch: true });
+  const startByTouch = (/** @type {import('@playwright/test').Page} */ page, /** @type {'car-sedan' | 'scooter'} */ vehicleId) =>
+    startRun(page, vehicleId, undefined, { touch: true });
 
   test('tapping the throttle, the left indicator and the lights does what their keys do, and hides the badges', async ({ page }) => {
     const problems = watchProblems(page);
-    await startRun(page, 'car-sedan');
+    await startByTouch(page, 'car-sedan');
     const cdp = await page.context().newCDPSession(page);
 
     /**
@@ -333,7 +341,7 @@ test.describe('touch', () => {
 
   test('holding the Đơn giản scooter brake lever by touch applies both brakes, as S does', async ({ page }) => {
     const problems = watchProblems(page);
-    await startRun(page, 'scooter');
+    await startByTouch(page, 'scooter');
     const cdp = await page.context().newCDPSession(page);
     const { x, y } = await centre(page.locator('[data-action="brake"]'));
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y, id: 1 }] });
@@ -348,7 +356,7 @@ test.describe('touch', () => {
   test('tapping Số − and Số + on the car steps the selector down and up, as K and I do', async ({ page }) => {
     const problems = watchProblems(page);
     // Đơn giản: the car starts in D on the selector R, N, D.
-    await startRun(page, 'car-sedan');
+    await startByTouch(page, 'car-sedan');
     const knob = page.getByTestId('hud-gear-lever');
     await expect(knob).toHaveText('D');
     const tap = async (/** @type {'gearUp' | 'gearDown'} */ action) => {
@@ -369,7 +377,7 @@ test.describe('touch', () => {
 
   test('the throttle takes a touch hold after a restart, even with a finger still down from the last run', async ({ page }) => {
     const problems = watchProblems(page);
-    await startRun(page, 'scooter');
+    await startByTouch(page, 'scooter');
     const cdp = await page.context().newCDPSession(page);
     const throttle = await centre(page.locator('[data-action="throttle"]'));
     /**
@@ -407,6 +415,8 @@ test.describe('touch', () => {
     const restart = await centre(page.getByTestId('pause-restart'));
     await page.touchscreen.tap(restart.x, restart.y);
     await expect(page.getByTestId('pause-overlay')).toHaveCount(0);
+    // The controls are gone while the new run loads; a raw touch before they are back hits nothing.
+    await expect(page.locator('[data-action="throttle"]')).toBeVisible();
     await touch('touchStart', [{ ...throttle, id: 4 }]);
     await throttleIs(1, 'a hold after a one-finger restart');
     await touch('touchEnd', [{ ...throttle, id: 4 }]);
@@ -416,7 +426,7 @@ test.describe('touch', () => {
 
   test('holding R and holding the Lùi button push the stopped scooter back alike, and it stops on release', async ({ page }) => {
     const problems = watchProblems(page);
-    await startRun(page, 'scooter');
+    await startByTouch(page, 'scooter');
     const button = page.getByTestId('hud-push-back');
     const chip = page.getByTestId('hud-reverse');
     await expect(button).toHaveAttribute('data-on', 'false');
@@ -458,6 +468,7 @@ test.describe('run modes', () => {
     await page.getByTestId('map-tutorial-01-co-ban').check();
     await page.getByTestId(`mode-${mode}`).check();
     await page.getByTestId('start-button').click();
+    await startDriving(page);
     await expect(page.getByTestId('hud')).toBeVisible();
     await expect(page.getByTestId('hud-speed')).not.toHaveText('');
   };
@@ -817,7 +828,7 @@ function pauseOnBreach(page, title) {
 test.describe('toasts on a landscape phone', () => {
   test.use({ viewport: { width: 844, height: 390 } });
 
-  test('a real speeding toast shows in short form, fully inside the stack and above the speed arc', async ({ page }) => {
+  test('a real speeding toast shows in short form inside the stack, outlasts a pause, and the result keeps its buttons in view', async ({ page }) => {
     test.setTimeout(120_000);
     const problems = watchProblems(page);
     await startRun(page, 'car-sedan');
@@ -841,11 +852,29 @@ test.describe('toasts on a landscape phone', () => {
     const toastBox = /** @type {{x: number, y: number, width: number, height: number}} */ (await newest.boundingBox());
     const buttonsBox = /** @type {{x: number, y: number, width: number, height: number}} */ (await page.getByTestId('hud-top-buttons').boundingBox());
     expect(toastBox.x + toastBox.width).toBeLessThanOrEqual(buttonsBox.x);
-    // A tap on the penalty line opens the details. The pause overlay covers the stack and toasts
-    // expire on the wall clock, so the tap is dispatched on the button itself.
+    // Toasts do not age while the run is paused, and the pause panel lists the breach.
+    await page.waitForTimeout(TOAST_MS + 1500);
+    await expect(newest).toHaveCount(1);
+    await expect(page.getByTestId('pause-breach-count')).toHaveText('Lỗi trong lượt này (1)');
+    const listed = page.getByTestId('pause-breach');
+    await expect(listed).toHaveCount(1);
+    await expect(listed).toContainText(SPEEDING_TITLE);
+    await expect(listed.getByTestId('breach-detail')).toHaveText(/^Bạn chạy \d+ km\/h ở đoạn giới hạn \d+ km\/h\.$/u);
+    await expect(listed.getByTestId('breach-advice')).toContainText('Cách làm đúng:');
+    // A tap on the penalty line opens the details. The pause overlay covers the stack, so the tap is
+    // dispatched on the button itself.
     await newest.getByTestId('breach-penalty-short').dispatchEvent('click');
     await expect(newest).toHaveAttribute('data-expanded', 'true');
     await expect(newest.getByTestId('breach-toast-details')).toBeVisible();
+
+    // The result is taller than this screen; only its middle scrolls.
+    await page.getByTestId('pause-quit').click();
+    await expect(page.getByTestId('result-breach')).toHaveCount(1);
+    const body = await page.getByTestId('result-body').evaluate((el) => ({ scroll: el.scrollHeight, client: el.clientHeight }));
+    expect(body.scroll).toBeGreaterThan(body.client);
+    for (const id of ['result-title', 'result-score', 'result-change-map', 'result-retry']) await expect(page.getByTestId(id), id).toBeInViewport({ ratio: 1 });
+    // The run did not reach the finish, so no next lesson is offered.
+    await expect(page.getByTestId('result-next')).toHaveCount(0);
     expect(problems).toEqual([]);
   });
 });

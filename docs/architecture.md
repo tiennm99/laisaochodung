@@ -27,6 +27,26 @@ rules JSON (rules + clauses + collisionPolicy) ─► scorer
 - **Renderer loaded on demand.** `src/main.js` loads the renderer (three.js and `src/render/`) in
   its own chunk through `loadRenderer()` (`src/game/browser.js`), which the session awaits with
   the map, the rules and Rapier before it builds the view, so the home page never downloads it.
+- **Held start.** A tutorial's map-index entry carries a `briefing`, so the play screen waits for the
+  index and starts the run with `StartOptions.holdAtStart`. The session (`src/game/session.js`) then
+  stops at `ready`: the first frame is drawn, the input is off, so keys work on the briefing dialog,
+  and the clock stands until `resume()`. Pausing does nothing before that, and `restart()` never
+  holds. `restart()` rejects as `start()` does and publishes nothing before the new run is `ready`,
+  so the play screen drops the old state itself and shows the loading text or the start error.
+- **Pauses.** `HudState.pauseCause` is `player` (Esc, P or the button; the rotate prompt too),
+  `background` (a hidden page or a window that lost focus; a blur from the game's own pointer lock
+  does not count) or `graphics` (a lost WebGL context). Only `resume()` ends a pause. The canvas view
+  reports a lost and a restored context through the callbacks passed to `createView`: a loss pauses
+  the run, or changes the cause of a paused one, `resume()` leaves it paused while the context is
+  gone, and the last frame is drawn again once it is back. A run that finishes loading on a hidden
+  page starts paused. While paused, the input mixer keeps only the pause, camera and free-look keys
+  from the page, so the rest work on the pause panel. The renderer redraws the last frame when a
+  paused or finished view is resized.
+- **Failed starts.** `start()` rejects with a `StartError`, whose code the loaders in
+  `src/game/browser.js` set where the cause is known: `webgl` (no graphics context), `chunk` (a code
+  or data chunk did not download, as in a tab opened before a deploy), `map` (the map did not load or
+  failed its check) or `unknown`. The play screen offers a page reload for `chunk` and another try
+  for the rest; a failed load is forgotten, so the next try starts it again.
 - **Low-cost path on software GL.** Before it creates its WebGL context, the renderer reads the
   rasteriser's name from a throwaway context (`detectRenderQuality`), since antialiasing is fixed
   at context creation. On a software rasteriser (`softwareRenderer`: SwiftShader, llvmpipe) it
@@ -210,7 +230,11 @@ The purity rules are enforced by ESLint; see [CLAUDE.md](../CLAUDE.md).
 ## Deployment
 
 The build is a static site with no backend: `dist/` holds everything the game needs.
-Routing is hash-only (`#/...`), so there is no single-page fallback: a missing asset is a real 404.
+Routing is hash-only (`#/...`), so there is no single-page fallback. The build emits `404.html`,
+which GitHub Pages and Cloudflare Pages serve with status 404 for a missing file; without it
+Cloudflare Pages would answer with the home page and status 200. The social tags that need an
+absolute address (`og:url`, `og:image`) come from `SITE_URL`, else from the Cloudflare Pages address
+on a Cloudflare build (`CF_PAGES=1`); a build that knows neither leaves them out.
 `public/_headers` sets the Content-Security-Policy and other security headers; `vite preview`
 applies the same file, so the Playwright smoke test runs under the policy. The build also emits
 `third-party-licenses.md` (Vite `build.license`), linked from the credits page.
@@ -227,7 +251,10 @@ Two hosts serve the same build:
 
 - **Cloudflare Pages**, at the root path, through its Git integration: build command
   `npm run build`, output directory `dist`, Node from `.node-version`.
-  It applies `public/_headers`.
+  It applies `public/_headers`. It publishes every push to `main` as soon as that build passes and
+  does not wait for the CI jobs: only the data build and the release gate stand before it, not lint,
+  the unit tests or the browser tests.
 - **GitHub Pages**, at `/<repo>/`: the `pages` jobs in `.github/workflows/ci.yml` run after the
-  `check` job passes on a push to `main`, build with `SITE_BASE=/<repo>/` (Vite's `base`) and publish
-  `dist/`. GitHub Pages ignores `_headers`, so the security headers apply on Cloudflare only.
+  `unit` job (lint and Vitest) and the `e2e` job (Playwright) both pass on a push to `main`, build
+  with `SITE_BASE=/<repo>/` (Vite's `base`) and `SITE_URL`, and publish `dist/`.
+  GitHub Pages ignores `_headers`, so the security headers apply on Cloudflare only.

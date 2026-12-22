@@ -49,6 +49,13 @@ old record once nothing cites it.
   Tiers run from mildest to worst. The worst tier whose `when` matches the detector's output
   applies (`src/scoring/tiers.js`). In `when`, `decreeGroups` limits a tier to some groups, so
   a car-only tier names only its `D6` clause.
+- **`advice`**: the "Cách làm đúng" line shown with a breach. It restates the duty quoted in
+  `obligation` and names no number. A tier may carry its own `advice`, which wins.
+- **`detailTexts`**: sentences stating what was measured, such as the driven speed and the limit,
+  keyed by the detail the detector reports. A detector exports its keys, each with the
+  placeholders it fills, as `detailSpec`; the build fails on an unknown key or `{placeholder}`.
+  Detectors return keys and numbers only, so the wording stays in the rule file. A breach that
+  failed several checks (a lane change with no indicator over a solid line) gets one sentence each.
 - **`danger`** (1–5) sets the score deduction through `scoring.yaml`. It is the game's own
   scale, separate from the legal penalty.
 - **`detection`**: `type` names a detector in `src/scoring/detectors/`. `params` are its
@@ -88,6 +95,7 @@ in the listed groups (both groups when omitted):
 
 - `wrong-way` wins over `no-entry` and `wrong-side`.
 - `banned-turn` wins over `turn-signal` for motorbikes only, where both cite 7.3.a.
+- `continuous-horn` wins over `night-horn` when the hold was reported before the night window opened.
 
 The scorer works out per pair, from the tiers, which of two ways applies:
 
@@ -101,6 +109,14 @@ The scorer works out per pair, from the tiers, which of two ways applies:
 An emitted breach cannot be taken back, so a superseding detector must fire no
 later than the rule it supersedes. Wrong-way fires on the P.102 entry crossing itself, and both
 junction-turn rules fire on the junction exit.
+
+Where the order is the other way round, the later detector leaves the act to the earlier rule itself:
+
+- `lane-arrow` adds nothing to a manoeuvre `banned-turn` reports.
+- `continuous-horn` adds nothing to a hold that was ever inside the window and place of `night-horn`,
+  which fired on the first instant there, until the horn is released.
+- `priority-yield` adds nothing within `crashCauseWindowS` of a `give-way` breach, and `turn-yield`
+  nothing within it of a `red-light` breach: that breach is already the cause of the contact.
 
 ## Collision policy
 
@@ -146,7 +162,7 @@ at fault (`src/scoring/fault.js`; first match wins):
 | --- | --- | --- |
 | `aftermath` | Within `aftermathWindowS` of a notice contact (the shove), other party not a pedestrian | notice |
 | `from-behind` | The other party came from behind and struck, unless a `rearEndContributingRules` episode (`lane-change`, `turn-signal`) put the player wrongly in front | notice |
-| `contributing` | An episode of any rule but `nonContributingRules` (`night-horn`) is active within `crashCauseWindowS` | deduction |
+| `contributing` | An episode of any rule but `nonContributingRules` (`night-horn`, `continuous-horn`) is active within `crashCauseWindowS` | deduction |
 | `same-lane-ahead` | The player runs into the vehicle ahead in its lane, which carries no excusing violation the player did not speed up into | deduction |
 | `ego-strikes` | The player struck a vehicle that carries no excusing violation the player did not speed up into, other than a right-of-way violation of a vehicle still moving at the contact | deduction |
 | `otherwise` | Anything else | notice |
@@ -176,6 +192,58 @@ contacts never enter the table, and static objects, kerbs and falls match only `
 (`nonContributingRules`, `rearEndContributingRules`, `excusingViolations`, `aftermathWindowS`,
 `excuseMaxSpeedGainMps`, `rightOfWayViolations`); all are `design`, and every one the policy sets needs a basis. The rules
 validator rejects a policy with a fault table and no basis for one of them.
+
+### Failing to yield
+
+Two rules open only on a step with a vehicle contact (`src/scoring/detectors/yield-at-contact.js`).
+Every rule but the crash rule runs before fault is decided, so the episode they open is the
+`contributing` cause of that same contact:
+
+- `priority-yield` (6.5.n / 7.6.c): the player entered the junction from a road that gives way, and
+  the other vehicle came to the junction on a priority road and travels within `axisMaxDeg` (45°,
+  `design`) of a priority road's axis.
+- `turn-yield` (6.5.m / 7.5.c): the player has turned at least `minTurnDeg` (20°, `design`) left, and
+  the other vehicle came to the junction from the opposite side and travels within `oppositeMaxDeg`
+  (30°, `design`) of opposite to the player's entry heading. An accident then cites 10.a, whose text names an unlawful change of direction.
+
+Neither judges a near miss. Both stay quiet when it was not seen which lane the other vehicle came
+from, when the player ran into the back of a vehicle going the same way (a following distance), when
+the other vehicle came from behind, carries an excusing violation or was standing, when the player was slower than `contactMinEgoSpeed` (that contact
+is always a notice), and while the player is still at the scene of an earlier contact. The player's
+body centre must be in the junction, so a contact with only the nose past the line is not judged.
+
+### Stopping after a contact
+
+A driver involved in a crash must stop at the scene, so no stop is a `stopping` breach after a
+contact with a vehicle or a pedestrian, charged or a notice, until the player has driven off: moved
+for `postContactMoveS` (3 s, `design`, in `scoring.yaml`) without a stop. A reset ends it too; a
+fall does not. Driving off is not scored.
+
+## Turn signal and STOP line thresholds
+
+The law sets no distance for either duty, so these are all `design`.
+
+- The indicator must show the turn until the junction exit, and must have been on from
+  `signalFromM` (30 m) before the entry or for `signalLeadS` (3 s) before it, whichever the driver
+  meets. Signalling while waiting at a red light therefore counts; switching it on when moving off
+  does not.
+- When the previous junction exit is less than `signalFromM` back, the window starts at that exit,
+  and the driver has `resignalS` (1.5 s) after it, but not past the entry, to switch the indicator.
+  Two close junctions with opposite turns can so be driven clean.
+- A full stop counts at a STOP line when the front is within `withinM` (5 m) of it: about one car
+  length early is accepted, a stop behind a queued car is not.
+
+## Lane arrows, reversing and the held horn
+
+- `lane-arrow` compares the manoeuvre of a junction pass, straight on included, with the arrow nearest
+  the junction on the approach lane. A lane without an arrow is never judged, and a left arrow also
+  permits a U-turn. No official text assigns the act to a điểm, so the tier is `inferred`.
+- `reversing` (cars only; Điều 7 has no such act for two wheels) needs `minReverseM` (3 m, `design`) of
+  unbroken backward travel with the body centre in a junction, on a crosswalk, on a one-way road or in
+  a no-stopping zone. Backing after a contact is not judged until the player has driven off.
+- `continuous-horn` needs the horn held for `holdS` (5 s, `design`; the decree does not define "liên
+  tục"). 6.3.b binds a car anywhere, 7.9.k a motorbike only in a built-up zone
+  (`builtUpDecreeGroups`, `legal`).
 
 ## Lane-change gaps
 

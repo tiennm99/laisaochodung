@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { startDriving } from './briefing.js';
 import { readToastFit } from './toast-fit.js';
 
 /**
@@ -22,6 +23,7 @@ test.describe('toast stack on a landscape phone', () => {
     await page.goto('/dev/ui-preview.html#/');
     await page.getByTestId('map-fixture-minimal').check();
     await page.getByTestId('start-button').click();
+    await startDriving(page);
     await expect(page.getByTestId('hud')).toBeVisible();
     // The stub shows the state with toasts for one replay step before it finishes the run, so the
     // run is paused as soon as the toasts are there, before anything else is checked.
@@ -50,6 +52,7 @@ test.describe('toast stack on a desktop window', () => {
     await page.goto('/dev/ui-preview.html#/');
     await page.getByTestId('map-fixture-minimal').check();
     await page.getByTestId('start-button').click();
+    await startDriving(page);
     await expect(page.getByTestId('breach-toast')).toHaveCount(3, { timeout: 15_000 });
     await page.getByTestId('hud-pause').click();
     await expect(page.getByTestId('toast-stack').locator('[data-testid="breach-toast"]:visible')).toHaveCount(3);

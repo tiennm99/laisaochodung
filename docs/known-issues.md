@@ -17,6 +17,22 @@ says what happens and where.
   press reports, not an official document. Cục CSGT has proposed a lighter treatment for a
   vehicle that stops past the line, which is not law; a decree that adopts it is a data change to
   the first tier.
+- **Penalties under review.** Chỉ thị 42/CT-TTg of 15/12/2026 (part II.1) orders a study of amending
+  the rules on handling traffic-order violations ("quy định xử lý vi phạm"); it names no decree. No
+  amending text is signed, so the fines stay those of ND 168 as amended by ND 238, and the
+  introduction page says so. A clause record holds a fine, licence points and a suspension only: a
+  warning or a separate first-offence penalty would need a contract change.
+- **Yielding to vehicles is judged only at a contact** (`priority-yield`, `turn-yield`), apart from
+  slowing at a give-way line (`give-way`). Cutting in front of a vehicle that brakes or swerves in
+  time draws no breach, since no measured threshold separates a near miss from a lawful gap. The player's body centre must be in the junction, so a
+  contact with only the nose past the line is a notice.
+- **Priority to the right is not judged.** At a junction with no signal, sign or priority road, no
+  rule checks that the player yields to vehicles from the right.
+- **A 5 s horn and 3 m of reversing are game thresholds.** ND 168 6.3.b / 7.9.k fine using the horn
+  "liên tục" without saying how long, and 6.4.e fines reversing with no distance. `continuous-horn`
+  starts at `holdS` and `reversing` at `minReverseM` (`data/rules/`), both `design`. Between 22:00
+  and 5:00 in a built-up zone a horn first pressed there is cited as `night-horn` only, even when a
+  scooter holds it long enough for the heavier 7.9.k.
 - **Yellow-light leniency (design).** Law 36 Điều 11 khoản 4 điểm b lets only a vehicle already on
   or past the stop line go on at yellow. The game also excuses a vehicle that could not stop
   at `yellowDecelMps2` (`data/rules/red-light.yaml`) from where it first saw yellow.
@@ -28,7 +44,8 @@ says what happens and where.
   following-distance rule deducts score only.
 - **Fault in a contact (design table, `data/scoring/collision-policy.yaml` `faultRows`).** A contact
   with a car or motorbike is charged only when the player contributed: an episode of any rule but
-  `nonContributingRules` active within `crashCauseWindowS` (a contributing episode), running into the vehicle ahead in the
+  `nonContributingRules` active within `crashCauseWindowS` (a contributing episode, which a failure
+  to yield at that same contact also is), running into the vehicle ahead in the
   same lane, or striking a vehicle that carries no excusing violation (`red-light`, `wrong-way`,
   `no-yield`, `unsafe-lane-change`) that the player did not speed up into (a speed at contact more
   than `excuseMaxSpeedGainMps` above the speed when it showed, `data/scoring/collision-policy.yaml`). Speed gain stands in for
@@ -73,10 +90,7 @@ says what happens and where.
   of scope.
 - Acts the game cannot observe: alcohol, helmet and seat belt, phone use, licence and papers,
   vehicle condition, loads and passengers.
-- Overtaking, reversing, priority vehicles and police signals have no rule. A reversing rule (Law
-  36/2024 Điều 16 bans reversing on one-way roads, in no-stopping areas, on crosswalks and at
-  junctions) is deferred: it waits for a fetched citation and an ND 168 clause, and would be a car
-  rule, since a scooter backing out with the feet is the escape the push-back exists for.
+- Overtaking, priority vehicles and police signals have no rule.
 - OSM signs on `osm-pasteur` are curated in `data/maps/osm-pasteur/`, not surveyed: they may
   differ from the street.
 
@@ -122,22 +136,24 @@ says what happens and where.
   distance of the last one; the indicator then stays on until the player switches it off.
 - **Touch pedals are on or off.** A tap holds full throttle or full brake; there is no half
   pedal on a touch screen.
-- **Portrait, fullscreen, tilt steering and gamepads** are not supported yet.
+- **Portrait, fullscreen, tilt steering and gamepads** are not supported yet. An upright window too
+  narrow for the controls shows a prompt to turn the phone, which pauses the run.
 - On Thực tế, indicators do not cancel themselves; pressing the same side again turns them off.
 - **Touch controls are tested only by emulation.** The browser tests drive them with emulated
   touch; they have never been run on a real phone.
 - **No live mirrors in the cockpit view.** The mirror heads are drawn dark; switch to the chase
   view to look behind.
-- **Narrow screens.** Below a 748 px HUD box for the car, or 676 px for the scooter on either
+- **Narrow screens.** Below a 748 px HUD box for the car, or 740 px for the scooter on either
   preset, the outermost controls run off the screen: the car's hazard and Phanh tay first. The
   HUD box is the screen less 12 px of padding or the safe-area inset on each side, whichever is
-  larger. Between that width and the width a centred wheel needs (816 px for the car, 712 px for
+  larger. Between that width and the width a centred wheel needs (816 px for the car, 768 px for
   the scooter on either preset), the row shifts and the wheel sits off centre. An 844 px wide
   notched iPhone in landscape, with insets of about 47 px, leaves about 750 px: the car fits, with
   its wheel about 33 px left of the screen's centre. This is the chosen behaviour: the controls
   stay inside the safe area and the wheel gives way. An 852 px wide phone with insets of about
-  59 px leaves 734 px, below the car's 748 px, so its hazard switch and Phanh tay reach about
-  14 px into the right inset, still on the screen (computed, not measured). A 667 px wide iPhone
+  59 px leaves 734 px, below both minimums, so the car's hazard switch and Phanh tay reach about
+  14 px into the right inset, and the scooter's speed panel about 6 px, still on the screen
+  (computed, not measured). A 667 px wide iPhone
   SE leaves 643 px: too narrow for the car and for the scooter on either preset. The browser
   tests check only screens without insets; 774 × 390 stands in for the notched 844 px phone's
   box width.
@@ -167,8 +183,14 @@ says what happens and where.
   tightly can swing over. The contact is the bus's, so the player gets a notice.
 - **Traffic thins out beyond the mapped streets.** The map has no boundary: a player who drives on
   past the last mapped street leaves the spawn ring with no road in it, and traffic fades away.
-- **Traffic agents can stop dead.** An agent that finds the agent ahead too close stops in one
-  step instead of braking, so a player following too closely may run into it and be charged.
+- **Traffic agents can stop dead.** An agent, mostly a motorbike, that finds itself within about 1 m
+  of the agent ahead stops in one step instead of braking, so a player following too closely may run
+  into it and be charged. A neighbour riding alongside a motorbike is not a cause.
+- **The long clean-run sweep has four failures.** With `TRAFFIC_LONG=1`,
+  `tests/scenarios/physics/traffic-clean-runs.test.js` fails on `osm-pasteur` seeds 3 and 10, where
+  the test driver changes lane too close to an agent, and on `tutorial-03-ban-dem` seed 6, where it
+  is held up until the time limit (with and without the assists). The default suite runs seeds 1 and
+  2 only.
 - **No riding against the flow or on the pavement.** Traffic agents always travel with their
   lane. The HCMC habits of riding a short way against the flow or along the pavement are out of
   scope. A scripted actor that moves against its lane carries `wrong-way`.
@@ -188,9 +210,11 @@ says what happens and where.
   a cone behind the player's heading, not the camera's (`inViewCone` in
   `src/world/traffic/spawner.js`), and a wreck far behind is removed out of the forward view. Free-look
   turning the view behind the vehicle, on a map with traffic, can show NPCs pop in or out 60 to
-  150 m away. Feeding the view heading to traffic would put the camera into the sim, which the
-  view-only camera rule forbids.
-- **A wreck vanishes in view.** It is removed in one step, with no fade or blink first.
+  150 m away. NPC lamps ignore fog, so in rain at night such a change is easier to notice. Feeding
+  the view heading to traffic would put the camera into the sim, which the view-only camera rule
+  forbids.
+- **A far wreck vanishes in one step.** A wreck within 60 m of the player shrinks away over 0.5 s;
+  one farther off is dropped at once. The collider is gone from the start of the fade.
 - **NPCs cannot wreck scripted actors.** Traffic agents stop for scripted actors (perceived
   exactly), and a scripted actor holds for anything in its path, so neither ever strikes the other.
 - **A parked scripted actor closes its lane.** A scripted actor that ends its path on a lane stays

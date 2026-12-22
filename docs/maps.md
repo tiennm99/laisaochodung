@@ -1,8 +1,9 @@
 # Maps
 
 The game ships built map JSON (`public/maps/<id>.json`, contract in `src/contracts/map.js`) and
-an index (`public/maps/index.json`, `MapIndexEntry[]`). Both are generated; the sources live in
-`data/maps/<id>/`. The runtime never calls OpenStreetMap.
+an index (`public/maps/index.json`, `MapIndexEntry[]`), whose entry for each map with a route also
+carries its built `timeLimitS`. Both are generated; the sources live in `data/maps/<id>/`. The
+runtime never calls OpenStreetMap.
 
 ```sh
 npm run build:maps              # build every map; exits non-zero on any error
@@ -25,6 +26,7 @@ are byte-identical.
 | `lanes.js` | Lane polygons and centrelines, lane lines, junction polygons from road ends |
 | `zones.js` | Speed-limit, built-up, no-stopping, junction-buffer and lit zones |
 | `elements.js` | Stop lines and their control, signals, crosswalks, restrictions, entries, signs, pavements, obstacles, actors, route |
+| `briefing.js` | Checks a tutorial's `briefing` for the map index |
 | `source.js` | Tutorial and OSM sources to one normalised spec |
 
 ### Rules the converter applies
@@ -146,6 +148,11 @@ Everything else is placed by way and distance, so authors write no polygons:
   stretch of road), `route` (start lane, checkpoints with their lane, finish),
   `environment`, `timeLimitS`, `lit`.
 - `layout: <id>` reuses another tutorial's source; keys set here replace the layout's.
+- `briefing: {goal, rules, actions?}` is what the UI shows before the run: a `goal` text, 1 to 4
+  `rules` texts and the controls the lesson needs (`ControlAction` names; the UI adds each key and
+  leaves out controls the vehicle lacks). Write only rules that can fire on the map. It is never
+  inherited through `layout`, and only tutorials may have one. The build writes it to the map's
+  entry in `public/maps/index.json`, not to the map JSON.
 
 Actor `model` keys used: `pedestrian` and `npc-sedan`. A scripted actor that ends its path on a
 lane stays there as a parked vehicle: it closes that lane, and traffic changes lane round it. A car
