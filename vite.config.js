@@ -10,7 +10,7 @@ import tailwindcss from '@tailwindcss/vite';
  * @returns {Record<string, string>} Header name to value.
  * @throws {Error} When the file has no `/*` block or a malformed header line.
  */
-function allPathHeaders(text) {
+export function allPathHeaders(text) {
   /** @type {Record<string, string>} */
   const headers = {};
   let inBlock = false;
@@ -62,12 +62,93 @@ function chunkBudget() {
   };
 }
 
+/** Address of the Cloudflare Pages site, used by its builds, which set `CF_PAGES`. */
+const CLOUDFLARE_SITE_URL = 'https://laisaochodung.pages.dev/';
+/** Social preview image under `public/`, 1200 × 630. */
+const SOCIAL_IMAGE = 'og-image.png';
+
+/**
+ * Public address of the build: `SITE_URL`, else the Cloudflare Pages site on a Cloudflare build.
+ * @param {Record<string, string | undefined>} env Environment variables.
+ * @returns {URL | null} Address ending in a slash, or null when the build does not know its host.
+ * @throws {Error} When `SITE_URL` is not an https address.
+ */
+export function siteUrl(env) {
+  const raw = env.SITE_URL || (env.CF_PAGES === '1' ? CLOUDFLARE_SITE_URL : '');
+  if (raw === '') return null;
+  if (!URL.canParse(raw) || new URL(raw).protocol !== 'https:') throw new Error(`SITE_URL must be an https address, got "${raw}"`);
+  const url = new URL(raw);
+  if (!url.pathname.endsWith('/')) url.pathname += '/';
+  return url;
+}
+
+/**
+ * Social tags that need an absolute address. The rest are in `index.html`.
+ * @param {URL | null} site Public address of the build, or null when unknown.
+ * @returns {import('vite').HtmlTagDescriptor[]} Tags for the head; none without an address.
+ */
+export function absoluteSocialTags(site) {
+  if (!site) return [];
+  const properties = {
+    'og:url': site.href,
+    'og:image': new URL(SOCIAL_IMAGE, site).href,
+    'og:image:width': '1200',
+    'og:image:height': '630',
+  };
+  return Object.entries(properties).map(([property, content]) => ({ tag: 'meta', attrs: { property, content }, injectTo: 'head' }));
+}
+
+/**
+ * The page a host serves for a missing file. Its presence also stops Cloudflare Pages from
+ * answering a missing file with the home page and status 200. The page may be served at any path,
+ * so its links are absolute; the Content-Security-Policy allows no inline style or script.
+ * @param {string} base Vite's `base`, ending in a slash.
+ * @returns {string} HTML.
+ */
+export function notFoundPage(base) {
+  return `<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Không tìm thấy trang – Lái sao cho đúng</title>
+    <link rel="icon" type="image/svg+xml" href="${base}favicon.svg" />
+  </head>
+  <body>
+    <h1>Không tìm thấy trang</h1>
+    <p>Địa chỉ này không tồn tại hoặc đã được chuyển đi.</p>
+    <p><a href="${base}">Về trang chủ Lái sao cho đúng</a></p>
+  </body>
+</html>
+`;
+}
+
+/**
+ * Adds what depends on where the build is served: the absolute social tags and `404.html`.
+ * @returns {import('vite').Plugin} Plugin.
+ */
+function hostPages() {
+  let base = '/';
+  return {
+    name: 'host-pages',
+    apply: 'build',
+    configResolved(config) {
+      base = config.base;
+    },
+    transformIndexHtml: () => absoluteSocialTags(siteUrl(process.env)),
+    generateBundle() {
+      this.emitFile({ type: 'asset', fileName: '404.html', source: notFoundPage(base) });
+    },
+  };
+}
+
 // https://vite.dev/config/
 export default defineConfig({
   // Cloudflare Pages serves the site at `/`. The GitHub Pages job sets SITE_BASE to the repo's
   // subpath (`/laisaochodung/`); the code builds every asset URL from `import.meta.env.BASE_URL`.
   base: process.env.SITE_BASE ?? '/',
-  plugins: [tailwindcss(), svelte(), chunkBudget()],
+  plugins: [tailwindcss(), svelte(), chunkBudget(), hostPages()],
   build: {
     // Licence texts of the bundled third-party code, linked from the credits page.
     license: { fileName: 'third-party-licenses.md' },
