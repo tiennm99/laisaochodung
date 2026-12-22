@@ -23,7 +23,7 @@
 /**
  * @typedef {'throttle' | 'brake' | 'steerLeft' | 'steerRight' | 'signalLeft' | 'signalRight'
  *   | 'lightsCycle' | 'flash' | 'horn' | 'hazard' | 'gearUp' | 'gearDown' | 'handbrake' | 'brakeRear'
- *   | 'pushBack' | 'camera' | 'pause'} ControlAction
+ *   | 'pushBack' | 'look' | 'camera' | 'pause'} ControlAction
  *   `handbrake` (car) and `brakeRear` (motorbike) are one control in the input: either key applies the
  *   car's handbrake on a car and the rear brake on a motorbike. `gearUp` and `gearDown` act on a
  *   car only: the input switches them off by legal class, not by gearbox, which holds because every

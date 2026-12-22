@@ -60,6 +60,7 @@
  * @property {{D6?: string, D7?: string}} [clause] Clause id per decree group.
  * @property {boolean} [inferred] The clause applies by inference; the UI shows "suy luận".
  * @property {LocalText} [note] Explanation shown with the breach.
+ * @property {LocalText} [advice] What to do instead; overrides the rule's `advice` for this tier.
  */
 
 /**
@@ -75,6 +76,11 @@
  * @property {string} id Rule id, e.g. `speeding`.
  * @property {LocalText} title Title.
  * @property {LocalText} description What the rule checks.
+ * @property {LocalText} [advice] What to do instead ("Cách làm đúng"): restates the duty quoted in
+ *   `obligation`, with no legal number of its own.
+ * @property {Record<string, LocalText>} [detailTexts] Sentences stating what was measured, keyed by
+ *   the detail key the detector reports. `{name}` in a template is replaced with the detector's
+ *   value of that name; the result is `Breach.detail`.
  * @property {('car' | 'motorbike')[]} vehicleClasses Classes it applies to.
  * @property {Detection} detection Detector and parameters.
  * @property {Citation[]} obligation The duty itself (Law 36, TT 38 or QCVN 41).
@@ -114,6 +120,8 @@
  *   and a static or kerb hit is heavy (`design`). Closing speed, unlike impulse, does not scale with
  *   the player's mass, so one value fits both vehicles.
  * @property {number} contactMinEgoSpeed Below this ego speed (m/s) a contact is never a breach.
+ * @property {number} postContactMoveS Seconds the ego must move without a stop after a contact with a
+ *   vehicle or a pedestrian before a stop can be a breach again.
  */
 
 /**

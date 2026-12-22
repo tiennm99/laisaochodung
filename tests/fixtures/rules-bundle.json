@@ -8,6 +8,14 @@
       "description": {
         "vi": "Tốc độ vượt giới hạn đang áp dụng cho làn đường từ 5 km/h trở lên."
       },
+      "advice": {
+        "vi": "Nhìn biển báo tốc độ, nhả ga sớm và giữ xe không vượt quá tốc độ tối đa cho phép."
+      },
+      "detailTexts": {
+        "over": {
+          "vi": "Bạn chạy {speedKmh} km/h trên đoạn đường giới hạn {limitKmh} km/h."
+        }
+      },
       "vehicleClasses": [
         "car"
       ],
@@ -262,7 +270,8 @@
     "rearmS": 3,
     "crashCauseWindowS": 3,
     "accidentRelSpeed": 4.2,
-    "contactMinEgoSpeed": 0.5
+    "contactMinEgoSpeed": 0.5,
+    "postContactMoveS": 3
   },
   "collisionPolicy": {
     "accidentA": {

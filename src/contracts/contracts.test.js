@@ -24,6 +24,7 @@ import {
   OPTIONAL_MAP_COLLECTIONS,
   RUN_MODES,
   SIGNAL_MOUNTS,
+  START_ERROR_CODES,
 } from './index.js';
 
 /** @typedef {import('./check.js').UntrustedJson} UntrustedJson Parsed fixture JSON. */
@@ -94,6 +95,11 @@ describe('key bindings', () => {
   it('fixes the two run modes, scored first as the default', () => {
     expect(RUN_MODES).toEqual(['scored', 'free']);
     expect(Object.isFrozen(RUN_MODES)).toBe(true);
+  });
+
+  it('fixes the start error codes', () => {
+    expect(START_ERROR_CODES).toEqual(['webgl', 'chunk', 'map', 'unknown']);
+    expect(Object.isFrozen(START_ERROR_CODES)).toBe(true);
   });
 
   it('fixes the two control presets', () => {
@@ -367,6 +373,13 @@ describe('legal fixtures', () => {
     }
   });
 
+  it('the sample rule carries advice and detail templates, the same in YAML and in the bundle', () => {
+    expect(rule.advice.vi.length).toBeGreaterThan(10);
+    expect(rule.detailTexts.over.vi.match(/\{\w+\}/gu)).toEqual(['{speedKmh}', '{limitKmh}']);
+    expect(bundle.rules[0].advice).toEqual(rule.advice);
+    expect(bundle.rules[0].detailTexts).toEqual(rule.detailTexts);
+  });
+
   it('clause records are well formed and one carries an amendment', () => {
     for (const c of clauses) {
       expect(c.id).toMatch(CLAUSE_ID_PATTERN);
@@ -434,6 +447,31 @@ describe('catalog and HUD fixtures', () => {
     const credits = json('tests/fixtures/credits.json');
     expect(credits).toHaveLength(2);
     expect(credits.some((/** @type {{ownWork: boolean}} */ c) => c.ownWork)).toBe(true);
+  });
+
+  it('the tutorial entry carries a briefing and the time limit of its map', () => {
+    const [tutorial, ...others] = json('tests/fixtures/maps-index.json');
+    expect(tutorial.timeLimitS).toBe(MAP.route.timeLimitS);
+    expect(tutorial.briefing.goal.vi.length).toBeGreaterThan(0);
+    expect(tutorial.briefing.rules.length).toBeGreaterThanOrEqual(1);
+    expect(tutorial.briefing.rules.length).toBeLessThanOrEqual(4);
+    for (const line of tutorial.briefing.rules) expect(line.vi.length).toBeGreaterThan(0);
+    const actions = KEY_BINDINGS.map((b) => b.action);
+    expect(tutorial.briefing.actions.length).toBeGreaterThan(0);
+    for (const action of tutorial.briefing.actions) expect(actions).toContain(action);
+    for (const entry of others) {
+      expect(entry).not.toHaveProperty('briefing');
+      expect(entry).not.toHaveProperty('timeLimitS');
+    }
+  });
+
+  it('HUD states show the time left while running and the cause while paused', () => {
+    const hud = json('tests/fixtures/hud-states.json');
+    expect(hud.running.runStatus).toBe('running');
+    expect(hud.running.timeLeftS).toBeGreaterThan(0);
+    expect(hud.running.timeLeftS).toBeLessThanOrEqual(MAP.route.timeLimitS);
+    expect(hud.paused.runStatus).toBe('paused');
+    expect(['player', 'background', 'graphics']).toContain(hud.paused.pauseCause);
   });
 
   it('HUD states cover the badge cases and a finished report', () => {

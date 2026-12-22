@@ -4,6 +4,9 @@
 id: speeding
 title: { vi: Chạy quá tốc độ quy định }
 description: { vi: Tốc độ vượt giới hạn đang áp dụng cho làn đường từ 5 km/h trở lên. }
+advice: { vi: 'Nhìn biển báo tốc độ, nhả ga sớm và giữ xe không vượt quá tốc độ tối đa cho phép.' }
+detailTexts:
+  over: { vi: 'Bạn chạy {speedKmh} km/h trên đoạn đường giới hạn {limitKmh} km/h.' }
 vehicleClasses: [car]
 detection:
   type: speed-over-limit

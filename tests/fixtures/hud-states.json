@@ -57,7 +57,8 @@
     "breachCount": 0,
     "runStatus": "running",
     "controlPreset": "real",
-    "mode": "scored"
+    "mode": "scored",
+    "timeLeftS": 87.4
   },
   "withToasts": {
     "speedKmh": 63,
@@ -394,7 +395,8 @@
     "breachCount": 0,
     "runStatus": "paused",
     "controlPreset": "real",
-    "mode": "scored"
+    "mode": "scored",
+    "pauseCause": "player"
   },
   "finished": {
     "speedKmh": 0,

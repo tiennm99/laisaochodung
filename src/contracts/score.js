@@ -8,6 +8,11 @@
  * @typedef {object} Breach
  * @property {string} ruleId Rule id.
  * @property {LocalText} title Rule title.
+ * @property {LocalText} [description] The rule's description: what it asks of the driver.
+ * @property {LocalText} [detail] What was measured in this breach, as a finished sentence (the speed
+ *   and the limit, the lane-change check that failed, what was hit); absent when the rule reports
+ *   nothing beyond its title.
+ * @property {LocalText} [advice] What to do instead, shown after "Cách làm đúng".
  * @property {number} tierIndex Index into the rule's tiers.
  * @property {number} tick Tick of the breach.
  * @property {number} t Time of the breach.

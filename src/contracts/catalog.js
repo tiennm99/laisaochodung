@@ -11,6 +11,19 @@
  *   game assembles it from the tiles in `public/maps/endless/` and plays it in free mode only.
  * @property {number} lengthM Route length in metres; 0 for an `endless` entry.
  * @property {string} [attribution] Attribution shown with OSM maps.
+ * @property {number} [timeLimitS] Time limit of a scored run in seconds, copied from the map's
+ *   `route.timeLimitS`; absent on an `endless` entry.
+ * @property {MapBriefing} [briefing] What the lesson teaches, shown before the run; maps without one
+ *   start at once.
+ */
+
+/**
+ * Lesson briefing of a map.
+ * @typedef {object} MapBriefing
+ * @property {import('./vehicle.js').LocalText} goal What the player has to do.
+ * @property {import('./vehicle.js').LocalText[]} rules The rules the lesson practises, 1 to 4 lines.
+ * @property {import('./controls.js').ControlAction[]} [actions] Controls the lesson needs; the UI
+ *   shows each with its key.
  */
 
 /**

@@ -28,6 +28,11 @@
  * @property {import('./controls.js').ControlPreset} controlPreset Control preset the session applied.
  * @property {RunMode} mode Run mode the session applied.
  * @property {'ready' | 'running' | 'paused' | 'finished'} runStatus Run status.
+ * @property {number | null} [timeLeftS] Seconds left before the time limit ends the run, never below
+ *   0; null in a run without a limit (a free run).
+ * @property {'player' | 'background' | 'graphics'} [pauseCause] Why the run is paused; meaningful only
+ *   while `runStatus` is `paused`. `player`: the player asked; `background`: the page was hidden or
+ *   lost focus; `graphics`: the browser took the graphics context away.
  * @property {import('./score.js').ScoreReport} [report] Present once finished.
  */
 
@@ -54,6 +59,20 @@
  * @property {import('./controls.js').ControlPreset} [controlPreset] Control preset for the run; it is
  *   fixed until the next start.
  * @property {RunMode} [mode] Run mode, default `scored`; fixed until the next start.
+ * @property {boolean} [holdAtStart] Stop at `ready` with the first frame drawn and the clock at the
+ *   start until `resume()`; default false, which runs at once.
+ */
+
+/**
+ * Why a run could not start. `webgl`: the browser gave no graphics context; `chunk`: a part of the
+ * game's code or its bundled data did not download; `map`: the map did not download or is malformed;
+ * `unknown`: anything else.
+ * @typedef {'webgl' | 'chunk' | 'map' | 'unknown'} StartErrorCode
+ */
+
+/**
+ * The error `GameApi.start` rejects with.
+ * @typedef {Error & {code: StartErrorCode}} StartError
  */
 
 /**
@@ -71,11 +90,14 @@
  * The interface the UI calls; the integration layer in `src/game/` implements it.
  * @typedef {object} GameApi
  * @property {(mapId: string, vehicleId: string, options?: StartOptions) => Promise<void>} start Load
- *   and start a run.
+ *   and start a run. Rejects with a `StartError` when the run cannot start.
  * @property {GameControls} controls On-screen controls; the only path from UI buttons to the input.
  * @property {() => void} pause Pause the run.
- * @property {() => void} resume Resume the run.
- * @property {() => void} restart Restart the same map and vehicle.
+ * @property {() => void} resume Resume a paused run; also starts a run held at `ready` by
+ *   `StartOptions.holdAtStart`.
+ * @property {() => Promise<void>} restart Restart the same map and vehicle; never holds at the
+ *   start, even when the run was started with `holdAtStart`. Rejects with a `StartError` as `start`
+ *   does, and publishes no state until the new run is `ready`.
  * @property {() => void} quit End the run with `endedBy: 'quit'`.
  * @property {(fn: (state: HudState) => void) => () => void} subscribe Receive HUD states; returns
  *   an unsubscribe function.
@@ -85,3 +107,5 @@
 export const RUN_STATUSES = Object.freeze(['ready', 'running', 'paused', 'finished']);
 /** @type {readonly RunMode[]} */
 export const RUN_MODES = Object.freeze(['scored', 'free']);
+/** @type {readonly StartErrorCode[]} */
+export const START_ERROR_CODES = Object.freeze(['webgl', 'chunk', 'map', 'unknown']);

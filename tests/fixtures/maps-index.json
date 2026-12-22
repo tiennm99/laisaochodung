@@ -5,7 +5,25 @@
       "vi": "Bản đồ kiểm thử tối giản"
     },
     "kind": "tutorial",
-    "lengthM": 185
+    "lengthM": 185,
+    "timeLimitS": 120,
+    "briefing": {
+      "goal": {
+        "vi": "Đi thẳng qua ngã tư có đèn tín hiệu và về đích trong thời gian cho phép."
+      },
+      "rules": [
+        {
+          "vi": "Dừng trước vạch khi đèn đỏ."
+        },
+        {
+          "vi": "Không vượt quá tốc độ ghi trên biển báo."
+        }
+      ],
+      "actions": [
+        "throttle",
+        "brake"
+      ]
+    }
   },
   {
     "id": "fixture-osm",

@@ -45,7 +45,7 @@ export {
 export { TRAFFIC_CLASSES, PERSONALITIES, checkTrafficParams } from './traffic.js';
 export { LICENCE_POINT_VALUES, CLAUSE_ID_PATTERN } from './rule.js';
 export { ENDED_BY, LICENCE_START_POINTS } from './score.js';
-export { RUN_STATUSES, RUN_MODES } from './hud.js';
+export { RUN_STATUSES, RUN_MODES, START_ERROR_CODES } from './hud.js';
 export { ContractError } from './check.js';
 export { assertFrame, checkFrame } from './assert-frame.js';
 export { assertMap, checkMap } from './assert-map.js';
@@ -147,6 +147,7 @@ export { assertMap, checkMap } from './assert-map.js';
 /** @typedef {import('./modules.js').CreateRenderer} CreateRenderer */
 
 /** @typedef {import('./catalog.js').MapIndexEntry} MapIndexEntry */
+/** @typedef {import('./catalog.js').MapBriefing} MapBriefing */
 /** @typedef {import('./catalog.js').Credit} Credit */
 
 /** @typedef {import('./hud.js').HudState} HudState */
@@ -154,6 +155,8 @@ export { assertMap, checkMap } from './assert-map.js';
 /** @typedef {import('./hud.js').GameControls} GameControls */
 /** @typedef {import('./hud.js').StartOptions} StartOptions */
 /** @typedef {import('./hud.js').RunMode} RunMode */
+/** @typedef {import('./hud.js').StartErrorCode} StartErrorCode */
+/** @typedef {import('./hud.js').StartError} StartError */
 
 /** @typedef {import('./traffic.js').TrafficParams} TrafficParams */
 /** @typedef {import('./traffic.js').TrafficClass} TrafficClass */
