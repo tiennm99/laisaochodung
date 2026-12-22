@@ -7,6 +7,16 @@ name: { vi: "Bài 2: Ngã tư và biển báo" }
 environment: { startClockMin: 600, weather: clear, surfaceGrip: 1 }
 timeLimitS: 360
 
+# Shown before the run (see docs/maps.md). Each line is a rule the scorer can judge on this map.
+briefing:
+  goal: { vi: "Đi theo mũi tên chỉ đường qua bốn nút giao, chấp hành đèn tín hiệu và biển báo, rồi về đích." }
+  rules:
+    - { vi: "Đèn đỏ thì dừng hẳn trước vạch dừng, chờ đèn xanh rồi mới đi tiếp." }
+    - { vi: "Gặp biển STOP phải dừng hẳn trước vạch dừng. Trước khi ra đường ưu tiên, giảm tốc độ và nhường đường." }
+    - { vi: "Bật xi nhan trước khi vào nút giao để rẽ và giữ đến khi rẽ xong." }
+    - { vi: "Đi đúng hướng mũi tên vẽ trên làn đường. Không rẽ trái, không quay đầu, không đi vào đường nơi có biển cấm." }
+  actions: [brake, signalLeft, signalRight]
+
 nodes:
   w0: [-200, 0]
   j1: [0, 0]

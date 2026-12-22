@@ -6,6 +6,15 @@ name: { vi: "Bài 1: Làm quen" }
 environment: { startClockMin: 540, weather: clear, surfaceGrip: 1 }
 timeLimitS: 240
 
+# Shown before the run (see docs/maps.md). Each line is a rule the scorer can judge on this map.
+briefing:
+  goal: { vi: "Làm quen với ga, phanh và xi nhan trên đường vắng: tránh rào chắn thi công ở làn bên trái, rồi lái về đích." }
+  rules:
+    - { vi: "Không chạy quá tốc độ cho phép trong khu đông dân cư; trên đoạn có biển hạn chế 40 thì tối đa 40 km/h." }
+    - { vi: "Giữ đúng làn, không lấn qua vạch liền. Chỉ chuyển làn ở chỗ vạch đứt và bật xi nhan trước khi chuyển." }
+    - { vi: "Khi có người đi bộ đang qua đường trên vạch, dừng trước vạch và chờ họ qua hẳn rồi mới đi tiếp." }
+  actions: [throttle, brake, steerLeft, steerRight, signalRight]
+
 nodes:
   a: [0, 0]
   b: [220, 0]

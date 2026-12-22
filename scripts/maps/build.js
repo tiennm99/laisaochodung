@@ -5,7 +5,8 @@
  * Reads every `data/maps/<id>/source.yaml` (tutorial, or OSM with `raw.overpass.json` and
  * `overrides.yaml`), converts it, validates it with `assertMap` against the sign codes in
  * `data/signs/signs.yaml`, adds typed buildings and street props, and writes byte-stable JSON to `public/maps/<id>.json` plus
- * `public/maps/index.json` (`MapIndexEntry[]`). The endless-map tiles in `data/maps/endless-tiles/`
+ * `public/maps/index.json` (`MapIndexEntry[]`), whose entries also carry the time limit and a
+ * tutorial's `briefing`. The endless-map tiles in `data/maps/endless-tiles/`
  * are built the same way into `public/maps/endless/<id>.json` with a `tiles.json` list and checked
  * to fit together; the index lists the two endless maps (without and with traffic) as `endless`
  * entries with no map file. Exits non-zero on any error. Never fetches.
@@ -20,6 +21,7 @@ import { assertMap } from '../../src/contracts/assert-map.js';
 import { MAP_COLLECTIONS, OPTIONAL_MAP_COLLECTIONS } from '../../src/contracts/map.js';
 import { angleDiff, headingOf } from '../../src/geometry/index.js';
 import { frontageRows, importOsmBuildings, parseLandmarks, typeTutorialRows } from './lib/buildings.js';
+import { parseBriefing } from './lib/briefing.js';
 import { buildLaneGraph } from './lib/connectors.js';
 import { compileMap, routeLength, topologyOf } from './lib/elements.js';
 import { wayPoints } from './lib/graph.js';
@@ -346,8 +348,13 @@ export async function buildOne(mapsDir, id, signCodes, options = {}) {
     if (problems.length > 0) throw new Error(`${id}: corridor fails the selection constraint: ${problems.join('; ')}`);
   }
   /** @type {MapIndexEntry} */
-  const entry = { id: map.id, name: map.name, kind: map.kind, lengthM: Math.round(routeLength(map)) };
+  const entry = { id: map.id, name: map.name, kind: map.kind, lengthM: Math.round(routeLength(map)), timeLimitS: map.route.timeLimitS };
   if (map.attribution) entry.attribution = map.attribution;
+  // Read from the map's own source, never from its layout: each lesson teaches something else.
+  if (src.briefing !== undefined) {
+    if (src.kind !== 'tutorial') throw new Error(`${id}/source.yaml briefing: only a tutorial has one`);
+    entry.briefing = parseBriefing(src.briefing, `${id}/source.yaml`);
+  }
   return { map, json, entry, spec, notes };
 }
 

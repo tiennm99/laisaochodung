@@ -9,6 +9,17 @@ environment: { startClockMin: 1350, weather: rain, surfaceGrip: 0.7 }
 timeLimitS: 300
 lit: true
 
+# Shown before the run (see docs/maps.md); never inherited from the layout. Each line is a rule the
+# scorer can judge on this map.
+briefing:
+  goal: { vi: "Lái về đích an toàn lúc 22 giờ 30, trời mưa, trên con đường đã tập ở Bài 1." }
+  rules:
+    - { vi: "Xe xuất phát khi đèn còn tắt: bật đèn chiếu gần trước khi lăn bánh, vì trời tối và đang mưa." }
+    - { vi: "Không dùng đèn chiếu xa trên phố có đèn đường trong khu đông dân cư." }
+    - { vi: "Không bấm còi trong khu đông dân cư từ 22 giờ đến 5 giờ sáng." }
+    - { vi: "Đường ướt trơn, phanh dài hơn: giữ khoảng cách an toàn với xe chạy phía trước." }
+  actions: [lightsCycle, throttle, brake]
+
 # The road works stay in the kerb lane here, and the route keeps the inner lane: the NPC car ahead
 # drives the inner lane for the following-distance lesson.
 obstacles:

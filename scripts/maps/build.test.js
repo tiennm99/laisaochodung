@@ -7,7 +7,8 @@ import { checkMap } from '../../src/contracts/assert-map.js';
 import { CONNECTOR_TURNS } from '../../src/contracts/map.js';
 import { polygonCentroid, polylineLength, pointInPolygon, projectOntoPolyline } from '../../src/geometry/index.js';
 import { signalState } from '../../src/world/signals.js';
-import { MAX_OSM_ROUTE_M, buildAll, buildOne, canonical, loadSignCodes, serializeIndex } from './build.js';
+import { parseMapIndex } from '../../src/ui/lib/catalog.js';
+import { MAX_OSM_ROUTE_M, buildAll, buildOne, canonical, endlessIndexEntries, loadSignCodes, serializeIndex } from './build.js';
 import { DERIVED_CROSSWALK_END_GAP_M, DERIVED_CROSSWALK_WIDTH_M, REPEATER_MAX_ARM_M, STOP_LINE_CROSSWALK_GAP_M, routeLength } from './lib/elements.js';
 import { coverageReport, overpassQuery, overpassRuntimeError } from './fetch.js';
 
@@ -183,6 +184,59 @@ describe('shipped maps', () => {
     expect(corners('tutorial-01-co-ban')).toEqual([]);
     // The straight side of a T-junction between two nearly aligned arms is not a corner.
     expect(corners('osm-pasteur').filter((c) => c.startsWith('pv-j-n2408528251-'))).toEqual([]);
+  });
+});
+
+describe('map index', () => {
+  /** @returns {import('../../src/contracts/catalog.js').MapIndexEntry[]} The index as the UI reads it. */
+  const index = () => parseMapIndex(JSON.parse(serializeIndex([...shipped.entries, ...endlessIndexEntries()])));
+
+  it('gives every map with a route its built time limit, and the endless maps none', () => {
+    for (const e of index()) {
+      if (e.kind === 'endless') expect(e).not.toHaveProperty('timeLimitS');
+      else expect(e.timeLimitS, e.id).toBe(shippedMap(e.id).route.timeLimitS);
+    }
+  });
+
+  it('briefs the tutorials only, each with its own text, and leaves the map JSON without it', () => {
+    const briefed = index().filter((e) => e.briefing);
+    expect(briefed.map((e) => e.id)).toEqual(SHIPPED.filter((id) => id.startsWith('tutorial-')));
+    expect(new Set(briefed.map((e) => e.briefing?.goal.vi)).size).toBe(briefed.length);
+    for (const e of briefed) expect(shippedMap(e.id)).not.toHaveProperty('briefing');
+  });
+
+  it('tells the night lesson about the headlights and their control', () => {
+    const night = index().find((e) => e.id === 'tutorial-03-ban-dem')?.briefing;
+    expect(night?.rules[0].vi).toContain('đèn chiếu gần');
+    expect(night?.actions).toContain('lightsCycle');
+  });
+
+  it('names the speed on the sign of the first lesson', () => {
+    const limit = shippedMap('tutorial-01-co-ban').signs.find((s) => s.code === 'P.127')?.value;
+    expect(index().find((e) => e.id === 'tutorial-01-co-ban')?.briefing?.rules[0].vi).toContain(`${limit} km/h`);
+  });
+
+  it('fails the build on a bad briefing and does not inherit one from a layout', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'maps-briefing-'));
+    try {
+      await cp(path.join(MAPS, 'tutorial-01-co-ban'), path.join(dir, 'tutorial-01-co-ban'), { recursive: true });
+      const night = path.join(dir, 'tutorial-03-ban-dem/source.yaml');
+      await mkdir(path.dirname(night));
+      const source = await readFile(path.join(MAPS, 'tutorial-03-ban-dem/source.yaml'), 'utf8');
+      const without = source.replace(/^briefing:\n(?: .*\n)+/mu, '');
+      expect(without).not.toBe(source);
+      await writeFile(night, without);
+      expect((await buildOne(dir, 'tutorial-03-ban-dem', signCodes)).entry).not.toHaveProperty('briefing');
+      await writeFile(night, source.replace('actions: [lightsCycle', 'actions: [lights'));
+      await expect(buildOne(dir, 'tutorial-03-ban-dem', signCodes)).rejects.toThrow(/tutorial-03-ban-dem\/source\.yaml briefing\.actions\[0\]/u);
+
+      await cp(path.join(FIXTURES, 'fixture-osm'), path.join(dir, 'fixture-osm'), { recursive: true });
+      const osm = path.join(dir, 'fixture-osm/source.yaml');
+      await writeFile(osm, `${await readFile(osm, 'utf8')}\nbriefing: { goal: { vi: a }, rules: [{ vi: b }] }\n`);
+      await expect(buildOne(dir, 'fixture-osm', signCodes)).rejects.toThrow(/only a tutorial/u);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });
 
