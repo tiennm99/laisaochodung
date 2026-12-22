@@ -9,6 +9,7 @@
 id: red-light
 title: { vi: "Vượt đèn đỏ" }
 description: { vi: "Đầu xe vượt qua vạch dừng khi đèn đỏ, hoặc khi đèn vàng mà vẫn kịp dừng." }
+advice: { vi: "Khi đèn đỏ, dừng hẳn trước vạch dừng và chờ đèn xanh. Khi đèn vàng, cũng dừng trước vạch, trừ khi xe đã ở trên vạch hoặc đã qua vạch." }
 vehicleClasses: [car, motorbike]
 detection:
   type: stop-line-on-red

@@ -2,6 +2,7 @@
 id: headlights
 title: { vi: "Không bật đèn chiếu sáng" }
 description: { vi: "Không bật đèn từ 18 giờ đến 6 giờ sáng hoặc khi trời mưa." }
+advice: { vi: "Bật đèn chiếu sáng phía trước khi trời tối, khi mưa hoặc khi tầm nhìn bị hạn chế." }
 vehicleClasses: [car, motorbike]
 detection:
   type: lights-required

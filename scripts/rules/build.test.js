@@ -44,17 +44,18 @@ function listedClauses(quote, group) {
 }
 
 describe('rules build', () => {
-  it('writes 18 rules, byte-stable across builds', async () => {
+  it('writes 23 rules, byte-stable across builds', async () => {
     const out1 = path.join(tmp, 'a.json');
     const out2 = path.join(tmp, 'b.json');
-    expect((await buildRules({ outFile: out1 })).rules).toBe(18);
+    expect((await buildRules({ outFile: out1 })).rules).toBe(23);
     await buildRules({ outFile: out2 });
     const [a, b] = await Promise.all([readFile(out1, 'utf8'), readFile(out2, 'utf8')]);
     expect(a).toBe(b);
     const bundle = JSON.parse(a);
     expect(bundle.rules.map((/** @type {{id: string}} */ r) => r.id)).toEqual([
-      'banned-turn', 'crash', 'crosswalk-yield', 'following-distance', 'give-way', 'headlights', 'high-beam', 'lane-change',
-      'night-horn', 'no-entry', 'pavement', 'red-light', 'speeding', 'stop-sign', 'stopping', 'turn-signal', 'wrong-side', 'wrong-way',
+      'banned-turn', 'continuous-horn', 'crash', 'crosswalk-yield', 'following-distance', 'give-way', 'headlights', 'high-beam',
+      'lane-arrow', 'lane-change', 'night-horn', 'no-entry', 'pavement', 'priority-yield', 'red-light', 'reversing', 'speeding',
+      'stop-sign', 'stopping', 'turn-signal', 'turn-yield', 'wrong-side', 'wrong-way',
     ]);
     expect(a).toBe(stableStringify(JSON.parse(a)));
   });
@@ -65,6 +66,19 @@ describe('rules build', () => {
     const file = path.join(data, 'rules', 'speeding.yaml');
     await writeFile(file, (await readFile(file, 'utf8')).replace('D6.3.a', 'D6.3.zz'));
     await expect(buildRules({ dataDir: data, outFile: path.join(tmp, 'x.json') })).rejects.toThrow(/unknown clause "D6\.3\.zz"/);
+  });
+
+  it('fails on an unknown placeholder in a detail text, and writes the texts through otherwise', async () => {
+    const data = path.join(tmp, 'data3');
+    await copyRulesData(data);
+    const out = path.join(tmp, 'z.json');
+    await buildRules({ dataDir: data, outFile: out });
+    const speeding = JSON.parse(await readFile(out, 'utf8')).rules.find((/** @type {{id: string}} */ r) => r.id === 'speeding');
+    expect(speeding.detailTexts.over.vi).toContain('{speedKmh}');
+    expect(speeding.advice.vi).toBeTruthy();
+    const file = path.join(data, 'rules', 'speeding.yaml');
+    await writeFile(file, (await readFile(file, 'utf8')).replace('{speedKmh}', '{speedMph}'));
+    await expect(buildRules({ dataDir: data, outFile: out })).rejects.toThrow(/detailTexts\.over: unknown placeholder "\{speedMph\}"/);
   });
 
   it('rejects a rule file whose id differs from its name', async () => {
@@ -88,6 +102,18 @@ describe('validateRules', () => {
       for (const rule of bundle.rules.filter((r) => r.detection.type === type)) {
         expect(Object.keys(rule.detection.params).every((k) => k in det.paramSpec), rule.id).toBe(true);
       }
+    }
+  });
+
+  it('ships advice for every rule and a text for every detail its detector reports', async () => {
+    const bundle = await realBundle();
+    for (const rule of bundle.rules) {
+      expect(rule.advice?.vi, rule.id).toBeTruthy();
+      // Advice states no number: every legal number stays in the quoted clause data.
+      expect(rule.advice?.vi, rule.id).not.toMatch(/\d/u);
+      // A banned turn shares the junction-turn detector but not its signal mode, which has the details.
+      const spec = rule.id === 'banned-turn' ? {} : (DETECTORS[rule.detection.type].detailSpec ?? {});
+      expect(Object.keys(rule.detailTexts ?? {}).sort(), rule.id).toEqual(Object.keys(spec).sort());
     }
   });
 
@@ -169,6 +195,12 @@ describe('validateRules', () => {
     ['a basis that is neither legal nor design', (b) => { if (b.collisionPolicy.paramBasis) b.collisionPolicy.paramBasis.excusingViolations = /** @type {never} */ ('vibes'); }, /paramBasis\.excusingViolations: expected 'legal' or 'design'/],
     ['a basis for a key that is not a choice', (b) => { if (b.collisionPolicy.paramBasis) /** @type {Record<string, string>} */ (b.collisionPolicy.paramBasis).faultRows = 'design'; }, /paramBasis\.faultRows: not a fault-table choice/],
     ['fault rows without their keys', (b) => { delete b.collisionPolicy.excusingViolations; }, /excusingViolations: required with faultRows/],
+    ['a detail text the detector never reports', (b) => { const r = b.rules.find((x) => x.id === 'speeding'); if (r?.detailTexts) r.detailTexts.under = { vi: 'x' }; }, /detailTexts\.under: not a detail of speed-over-limit/],
+    ['a detail text on a detector without details', (b) => { const r = b.rules.find((x) => x.id === 'night-horn'); if (r) r.detailTexts = { over: { vi: 'x' } }; }, /detailTexts\.over: not a detail of horn-in-window/],
+    ['detail texts that are not a mapping', (b) => { b.rules[0].detailTexts = /** @type {never} */ ('x'); }, /detailTexts: expected a mapping/],
+    ['an empty advice', (b) => { b.rules[0].advice = { vi: '' }; }, /rules\[0\]\.advice/],
+    ['an empty tier advice', (b) => { b.rules[0].tiers[0].advice = { vi: ' ' }; }, /tiers\[0\]\.advice/],
+    ['a missing post-contact move time', (b) => { delete (/** @type {Record<string, unknown>} */ (b.scoring)).postContactMoveS; }, /scoring\.postContactMoveS/],
     ['a missing accident closing speed', (b) => { delete (/** @type {Record<string, unknown>} */ (b.scoring)).accidentRelSpeed; }, /scoring\.accidentRelSpeed/],
   ];
   for (const [name, edit, pattern] of broken) {

@@ -24,8 +24,8 @@ const FAULT_CONDITIONS = Object.freeze(['aftermath', 'from-behind', 'contributin
 const FAULT_RESULTS = Object.freeze(['notice', 'deduction']);
 /** Notice text keys besides the violations. */
 const NOTICE_KEYS = Object.freeze(['from-behind', 'none', 'aftermath', 'ego-slow', 'pedestrian-slow']);
-/** The only placeholder a notice text may hold. */
-const NOTICE_PLACEHOLDER = /\{([^}]*)\}/gu;
+/** A placeholder in a notice or detail text. Notice texts may hold only `{vehicle}`. */
+const PLACEHOLDER = /\{([^}]*)\}/gu;
 
 /**
  * @param {unknown} v Value.
@@ -241,7 +241,7 @@ export function validateRules(bundle) {
     for (const k of ['1', '2', '3', '4', '5']) {
       if (!isObj(d) || !(Number.isFinite(d[k]) && /** @type {number} */ (d[k]) >= 0)) p.add(`scoring.deductionByDanger.${k}`, 'expected a number ≥ 0');
     }
-    for (const k of ['rearmS', 'crashCauseWindowS', 'accidentRelSpeed', 'contactMinEgoSpeed']) {
+    for (const k of ['rearmS', 'crashCauseWindowS', 'accidentRelSpeed', 'contactMinEgoSpeed', 'postContactMoveS']) {
       if (!(Number.isFinite(scoring[k]) && /** @type {number} */ (scoring[k]) >= 0)) p.add(`scoring.${k}`, 'expected a number ≥ 0');
     }
   }
@@ -378,7 +378,7 @@ function checkFaultPolicy(p, policy, ruleIds) {
         if (!NPC_VIOLATIONS.includes(/** @type {never} */ (k)) && !NOTICE_KEYS.includes(k)) p.add(tp, 'not a violation, from-behind, none, aftermath, ego-slow or pedestrian-slow');
         checkText(p, t, tp);
         if (isObj(t) && typeof t.vi === 'string') {
-          for (const m of t.vi.matchAll(NOTICE_PLACEHOLDER)) if (m[1] !== 'vehicle') p.add(tp, `unknown placeholder "{${m[1]}}"`);
+          for (const m of t.vi.matchAll(PLACEHOLDER)) if (m[1] !== 'vehicle') p.add(tp, `unknown placeholder "{${m[1]}}"`);
         }
       }
       for (const k of NOTICE_KEYS) if (!(k in texts)) p.add(`${path}.noticeTexts.${k}`, 'missing');
@@ -401,6 +401,34 @@ function checkParams(p, params, spec, path, type) {
     else if (!('optional' in s && s.optional)) p.add(`${path}.${k}`, 'missing');
   }
   for (const k of Object.keys(params)) if (!(k in spec)) p.add(`${path}.${k}`, `not a parameter of ${type}`);
+}
+
+/**
+ * Checks a rule's detail texts against the details its detector reports: known keys only, and in
+ * each template only the placeholders the detector fills for that key.
+ * @param {Problems} p Problems.
+ * @param {unknown} texts `detailTexts` of the rule.
+ * @param {import('../scoring/detectors/common.js').DetailSpec} spec Detector detail spec.
+ * @param {string} path Path.
+ * @param {string} type Detector type.
+ */
+function checkDetailTexts(p, texts, spec, path, type) {
+  if (!isObj(texts)) {
+    p.add(path, 'expected a mapping of texts');
+    return;
+  }
+  for (const [k, t] of Object.entries(texts)) {
+    const tp = `${path}.${k}`;
+    checkText(p, t, tp);
+    if (!Object.hasOwn(spec, k)) {
+      p.add(tp, `not a detail of ${type}`);
+      continue;
+    }
+    for (const text of isObj(t) ? [t.vi, t.en] : []) {
+      if (typeof text !== 'string') continue;
+      for (const m of text.matchAll(PLACEHOLDER)) if (!spec[k].includes(m[1])) p.add(tp, `unknown placeholder "{${m[1]}}"`);
+    }
+  }
 }
 
 /**
@@ -445,6 +473,7 @@ function checkRule(p, r, path, known) {
   if (!isStr(r.id)) p.add(`${path}.id`, 'missing');
   checkText(p, r.title, `${path}.title`);
   checkText(p, r.description, `${path}.description`);
+  if (r.advice !== undefined) checkText(p, r.advice, `${path}.advice`);
   /** @type {('car' | 'motorbike')[]} */
   let classes = [];
   if (!Array.isArray(r.vehicleClasses) || r.vehicleClasses.length === 0) p.add(`${path}.vehicleClasses`, 'expected a non-empty array');
@@ -472,6 +501,7 @@ function checkRule(p, r, path, known) {
     }
     const detector = DETECTOR_TYPES.includes(/** @type {never} */ (det.type)) ? DETECTORS[String(det.type)] : null;
     if (params && detector) checkParams(p, params, detector.paramSpec, `${path}.detection.params`, String(det.type));
+    if (detector && r.detailTexts !== undefined) checkDetailTexts(p, r.detailTexts, detector.detailSpec ?? {}, `${path}.detailTexts`, String(det.type));
   }
 
   if (!Array.isArray(r.obligation) || r.obligation.length === 0) p.add(`${path}.obligation`, 'expected at least one citation');
@@ -506,6 +536,7 @@ function checkRule(p, r, path, known) {
     if (t.when !== undefined && !isObj(t.when)) p.add(`${tp}.when`, 'expected an object');
     if (t.inferred !== undefined && typeof t.inferred !== 'boolean') p.add(`${tp}.inferred`, 'expected a boolean');
     if (t.note !== undefined) checkText(p, t.note, `${tp}.note`);
+    if (t.advice !== undefined) checkText(p, t.advice, `${tp}.advice`);
     const shapes = [t.scoreOnly === true, t.clauseFromPolicy === true, t.clause !== undefined].filter(Boolean).length;
     if (shapes !== 1) {
       p.add(tp, 'expected exactly one of scoreOnly, clauseFromPolicy or clause');

@@ -2,7 +2,8 @@
  * `lane-line-cross`: the body centre crosses a lane line between two lanes of the same travel
  * direction. A fault (tier input `fault`) is: no indicator toward the new lane held for
  * `signalLeadS` before the crossing, a line not crossable from this side, or a second crossing
- * toward the same side within `skipWindowS` (two lanes at once).
+ * toward the same side within `skipWindowS` (two lanes at once). The detail names every check that
+ * failed.
  *
  * `unsafeGap`: a vehicle the ego moves in front of or behind too closely, bumper to bumper. A car
  * counts when its centre is in the target lane; a motorbike only when its footprint overlaps the
@@ -66,6 +67,14 @@ export const paramSpec = Object.freeze({
   backExemptMaxMps: NUMBER,
 });
 
+/** @type {import('./common.js').DetailSpec} */
+export const detailSpec = Object.freeze({
+  noSignal: ['signalLeadS'],
+  solidLine: [],
+  twoLanes: ['skipWindowS'],
+  unsafeGap: [],
+});
+
 /** @returns {State} Fresh state. */
 export function init() {
   return { last: null };
@@ -82,7 +91,9 @@ export function detect(state, frame, ctx, params) {
   if (slowBacking(frame.ego.speed, params.backExemptMaxMps)) return { detectorState: state, active: false, tierInput: { fault: false, unsafeGap: false } };
   const { map, vehicle } = ctx.env;
   let last = state.last;
-  let fault = false;
+  let noSignal = false;
+  let solidLine = false;
+  let twoLanes = false;
   let unsafeGap = false;
   let crossed = false;
   for (const c of ctx.centerCrossings.laneLines) {
@@ -97,8 +108,9 @@ export function detect(state, frame, ctx, params) {
     /** @type {'left' | 'right'} */
     const side = (c.fromSide === 'right') === aligned ? 'left' : 'right';
     const signalled = ctx.indicator.state === side && ctx.t - ctx.indicator.sinceT >= params.signalLeadS - 1e-9;
-    const skipped = last !== null && last.side === side && ctx.t - last.t <= params.skipWindowS + 1e-9;
-    if (!signalled || !lawfulCross(line, c.fromSide) || skipped) fault = true;
+    if (!signalled) noSignal = true;
+    if (!lawfulCross(line, c.fromSide)) solidLine = true;
+    if (last !== null && last.side === side && ctx.t - last.t <= params.skipWindowS + 1e-9) twoLanes = true;
 
     const target = c.fromSide === 'right' ? left : right;
     // Lateral coordinate toward the target lane, from the ego centre (on the line this step).
@@ -112,9 +124,17 @@ export function detect(state, frame, ctx, params) {
     }
     last = { t: ctx.t, side };
   }
+  const fault = noSignal || solidLine || twoLanes;
+  /** @type {import('./common.js').BreachDetail[]} */
+  const detail = [];
+  if (noSignal) detail.push({ key: 'noSignal', values: { signalLeadS: params.signalLeadS } });
+  if (solidLine) detail.push({ key: 'solidLine' });
+  if (twoLanes) detail.push({ key: 'twoLanes', values: { skipWindowS: params.skipWindowS } });
+  if (unsafeGap) detail.push({ key: 'unsafeGap' });
   return {
     detectorState: { last },
     active: crossed && (fault || unsafeGap),
     tierInput: { fault, unsafeGap },
+    ...(detail.length > 0 ? { detail } : {}),
   };
 }

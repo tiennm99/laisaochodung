@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { ACTOR_LIGHTS, DT, NO_VIOLATIONS } from '../../contracts/index.js';
-import { clone, junctionMap, mapVariant, minimalMap, realBundle, scoreScript, summary } from '../../../scripts/rules/lib/test-support.js';
+import { clone, junctionMap, mapVariant, minimalMap, realBundle, scoreScript, summary, vehicle } from '../../../scripts/rules/lib/test-support.js';
 import * as junctionTurn from './junction-turn.js';
 
 /** @typedef {import('../../contracts/index.js').GameMap} GameMap */
@@ -79,6 +79,18 @@ async function run(script) {
   return summary((await scoreScript(script)).report);
 }
 
+/**
+ * Detail sentence of the only breach of a rule in a scored script.
+ * @param {Parameters<typeof scoreScript>[0]} script Script.
+ * @param {string} ruleId Rule.
+ * @returns {Promise<string | undefined>} Sentence.
+ */
+async function detailOf(script, ruleId) {
+  const found = (await scoreScript(script)).report.breaches.filter((b) => b.ruleId === ruleId);
+  expect(found).toHaveLength(1);
+  return found[0].detail?.vi;
+}
+
 describe('speed-over-limit', () => {
   const at = (/** @type {number} */ over, /** @type {'car-sedan' | 'scooter'} */ vehicleId = 'car-sedan') =>
     run({ map: quiet(), vehicleId, path: STRAIGHT, speed: (50 + over) / 3.6, durationS: 2.5 });
@@ -130,6 +142,16 @@ describe('speed-over-limit', () => {
     expect(unverified.report.breaches.map((b) => b.basisVerified)).toEqual([false]);
     const signed = await scoreScript({ map: quiet(), path: STRAIGHT, speed: 60 / 3.6, durationS: 2.5 });
     expect(signed.report.breaches.map((b) => b.basisVerified)).toEqual([true]);
+  });
+});
+
+describe('speeding detail', () => {
+  it('states the driven speed and the limit, and follows an escalation', async () => {
+    const speed = [{ t: 0, value: 57 / 3.6 }, { t: 2, value: 57 / 3.6 }, { t: 2.5, value: 72 / 3.6 }];
+    const { live } = await scoreScript({ map: quiet(), path: STRAIGHT, speed, durationS: 4 });
+    const breaches = live.flat().filter((b) => b.ruleId === 'speeding');
+    expect(breaches[0].detail).toEqual({ vi: 'Bạn chạy 57 km/h ở đoạn giới hạn 50 km/h.' });
+    expect(breaches.at(-1)).toMatchObject({ kind: 'escalated', tierIndex: 2, detail: { vi: expect.stringMatching(/^Bạn chạy 7[0-2] km\/h ở đoạn giới hạn 50 km\/h\.$/u) } });
   });
 });
 
@@ -331,6 +353,56 @@ describe('stopped-in-zone', () => {
   });
 });
 
+describe('stopping at the scene of a contact', () => {
+  // A red-light runner strikes the ego, 0.2 s before it halts inside j1.
+  const notice = { t: 9.1, event: hit({ striker: 'other', otherViolations: ['red-light'], egoSpeed: 10 }) };
+  const base = { map: quiet(), path: STRAIGHT, durationS: 19 };
+  // Halts at x 98, inside j1 (x 96.5 to 103.5), then follows `rest`.
+  const halt = (/** @type {[number, number][]} */ ...rest) => steps([[9.3, 10], ...rest]);
+  const vehicles = /** @type {const} */ (['car-sedan', 'scooter']);
+
+  it('is quiet after a contact that was not the player\'s fault, and scores 10', async () => {
+    for (const vehicleId of vehicles) {
+      const without = await scoreScript({ ...base, vehicleId, speed: halt([10, 0]) });
+      expect(summary(without.report).map((x) => x.split(':')[0])).toEqual(['stopping']);
+      const { report } = await scoreScript({ ...base, vehicleId, speed: halt([10, 0]), events: [notice] });
+      expect(summary(report)).toEqual([]);
+      expect(report.notices).toHaveLength(1);
+      expect(report.score).toBe(10);
+    }
+  });
+
+  it('is quiet after a charged contact, and after a pedestrian hit in a free run', async () => {
+    const charged = { t: 9.1, event: hit({ striker: 'ego', egoSpeed: 10 }) };
+    expect(await run({ ...base, speed: halt([10, 0]), events: [charged] })).toEqual(['crash:0:-']);
+    const pedestrian = { t: 9.1, event: hit({ otherKind: 'pedestrian', egoSpeed: 10 }) };
+    expect(await run({ ...base, speed: halt([10, 0]), events: [pedestrian], endOnPedestrianHit: false })).toEqual(['crash:1:D6.10.a']);
+  });
+
+  it('judges stops again once the ego has driven off for 3 s without a stop', async () => {
+    for (const vehicleId of vehicles) {
+      const clause = vehicleId === 'scooter' ? 'D7.2.e' : 'D6.3.đ';
+      const droveOff = { ...base, vehicleId, speed: halt([5, 0], [3.2, 1], [4, 0]), durationS: 21.4, events: [notice] };
+      expect(await run(droveOff)).toEqual([`stopping:0:${clause}`]);
+      // Two short moves of 2 s with a stop between them are no driving off.
+      const crept = { ...base, vehicleId, speed: halt([5, 0], [2, 1], [1, 0], [2, 1], [4, 0]), durationS: 23, events: [notice] };
+      expect(await run(crept)).toEqual([]);
+    }
+  });
+
+  it('keeps the exemption through a fall and drops it at a reset', async () => {
+    const at = (/** @type {'fall' | 'reset'} */ type) =>
+      run({ ...base, vehicleId: 'scooter', speed: halt([10, 0]), events: [notice, { t: 9.5, event: /** @type {FrameEvent} */ ({ type }) }] });
+    expect(await at('fall')).toEqual([]);
+    expect(await at('reset')).toEqual(['stopping:0:D7.2.e']);
+  });
+
+  it('gives no exemption for a kerb or an obstacle', async () => {
+    const kerb = { t: 9.1, event: hit({ otherKind: 'kerb', otherId: null, egoSpeed: 10 }) };
+    expect(await run({ ...base, speed: halt([10, 0]), events: [kerb] })).toEqual(['crash:0:-', 'stopping:0:D6.3.đ']);
+  });
+});
+
 describe('against-lane-dir', () => {
   it('is quiet while overtaking across the dashed centre line', async () => {
     const offset = [{ t: 1, value: 0 }, { t: 2, value: 3.5 }, { t: 5, value: 3.5 }, { t: 6, value: 0 }];
@@ -426,6 +498,28 @@ describe('lane-line-cross', () => {
     expect(await run({ ...base, map, offset: wide, durationS: 5, controls: [{ t: 0, indicators: 'left' }] })).toEqual([
       'lane-change:0:D6.2.a',
     ]);
+    expect(await detailOf({ ...base, map, offset: wide, controls: [{ t: 0, indicators: 'left' }] }, 'lane-change')).toBe(
+      'Bạn chuyển liền hai làn trong vòng 3 giây.',
+    );
+  });
+
+  it('names each failed check in the detail, and every one when several fail', async () => {
+    const left = [{ t: 0, indicators: /** @type {const} */ ('left') }];
+    const solid = twoLanes((m) => {
+      m.roads[0].laneLines[0].type = 'solid';
+      m.roads[0].laneLines[0].crossable = 'none';
+    });
+    const beside = twoLanes((m) => {
+      m.actors = [
+        { id: 'npc-side', kind: 'car', model: 'npc-sedan', lengthM: 4.5, widthM: 1.8, path: [[5, -1.75], [200, -1.75]], speed: 10, trigger: { atS: 0 }, loop: false },
+      ];
+    });
+    const noSignal = 'Bạn chưa bật xi nhan về phía làn mới ít nhất 1 giây trước khi chuyển làn.';
+    const solidLine = 'Bạn chuyển làn qua vạch liền, nơi không được phép chuyển làn.';
+    expect(await detailOf({ ...base, map: twoLanes() }, 'lane-change')).toBe(noSignal);
+    expect(await detailOf({ ...base, map: solid, controls: left }, 'lane-change')).toBe(solidLine);
+    expect(await detailOf({ ...base, map: solid }, 'lane-change')).toBe(`${noSignal} ${solidLine}`);
+    expect(await detailOf({ ...base, map: beside, controls: left }, 'lane-change')).toBe('Bạn chuyển làn khi xe ở làn bên cạnh còn quá gần.');
   });
 });
 
@@ -443,6 +537,63 @@ describe('junction-turn', () => {
   it('is quiet with the indicator held through the turn, and for straight on', async () => {
     expect(await run({ ...base, controls: [{ t: 0, indicators: 'left' }] })).toEqual([]);
     expect(await run({ map: quiet(), path: STRAIGHT, speed: 8, durationS: 15 })).toEqual([]);
+  });
+
+  it('states both thresholds in the detail, for the side that was needed', async () => {
+    const thresholds = 'đèn phải bật từ 30 m hoặc ít nhất 3 giây trước khi vào nút giao và giữ đến khi ra khỏi nút.';
+    expect(await detailOf(base, 'turn-signal')).toBe(`Bạn rẽ trái mà không bật xi nhan trái đúng lúc: ${thresholds}`);
+  });
+
+  it('accepts an indicator switched on while waiting at a red light, not one switched on when moving off', async () => {
+    // Halts at x 85 from t = 32 on red, moves off at t = 62 on green.
+    const atRed = { map: quiet(), path: LEFT_TURN, speed: steps([[22, 0], [10, 8], [30, 0], [6, 8]]), durationS: 68 };
+    for (const vehicleId of /** @type {const} */ (['car-sedan', 'scooter'])) {
+      const waiting = await scoreScript({ ...atRed, vehicleId, controls: [{ t: 35, indicators: 'left' }] });
+      expect(summary(waiting.report)).toEqual([]);
+      expect(waiting.report.score).toBe(10);
+      const clause = vehicleId === 'scooter' ? 'D7.3.a' : 'D6.3.c';
+      expect(await run({ ...atRed, vehicleId, controls: [{ t: 62, indicators: 'left' }] })).toEqual([`turn-signal:0:${clause}`]);
+      // Off again before the exit is still a breach, however long it was on.
+      expect(await run({ ...atRed, vehicleId, controls: [{ t: 35, indicators: 'left' }, { t: 64, indicators: 'off' }] })).toEqual([`turn-signal:0:${clause}`]);
+    }
+  });
+
+  it('accepts exactly 30 m of signalling that lasts under 3 s', async () => {
+    // At 12 m/s the entry (x 96.5) comes at t = 7.625 and 30 m before it at t = 5.125.
+    const fast = { ...base, speed: 12, durationS: 11 };
+    expect(await run({ ...fast, controls: [{ t: 5.1, indicators: 'left' }] })).toEqual([]);
+    expect(await run({ ...fast, controls: [{ t: 5.3, indicators: 'left' }] })).toEqual(['turn-signal:0:D6.3.c']);
+  });
+
+  describe('two junctions 11 m apart with opposite turns', () => {
+    // rn cut to an 11 m link north of j1, then j2, then rx eastbound.
+    const link = quiet((m) => {
+      const rn = m.roads[2];
+      rn.lanes[0].polygon = [[96.5, -14.5], [100, -14.5], [100, -3.5], [96.5, -3.5]];
+      rn.lanes[0].centerline = [[98.25, -14.5], [98.25, -3.5]];
+      rn.lanes[1].polygon = [[100, -14.5], [103.5, -14.5], [103.5, -3.5], [100, -3.5]];
+      rn.lanes[1].centerline = [[101.75, -3.5], [101.75, -14.5]];
+      rn.laneLines[0].polyline = [[100, -14.5], [100, -3.5]];
+      m.roads.push({
+        id: 'rx', class: 'residential', divided: false, oneway: true, laneLines: [],
+        lanes: [{ id: 'rx-e', dir: 'forward', index: 0, polygon: [[103.5, -20], [180, -20], [180, -16], [103.5, -16]], centerline: [[103.5, -18], [180, -18]] }],
+      });
+      m.junctions.push({ id: 'j2', polygon: [[96.5, -21.5], [103.5, -21.5], [103.5, -14.5], [96.5, -14.5]], roadIds: ['rn', 'rx'], signalized: true, roundabout: false, priorityRoadIds: [] });
+    });
+    // At 5 m/s: into j1 at t = 18.3, out at 20.4, into j2 at 22.6, out at 23.6.
+    const script = { map: link, path: /** @type {Vec2[]} */ ([[5, 1.75], [101.75, 1.75], [101.75, -18], [170, -18]]), speed: 5, durationS: 26 };
+    const left = { t: 0, indicators: /** @type {const} */ ('left') };
+
+    it('can be driven clean by switching the indicator after the first turn', async () => {
+      for (const vehicleId of /** @type {const} */ (['car-sedan', 'scooter'])) {
+        expect(await run({ ...script, vehicleId, controls: [left, { t: 21.5, indicators: 'right' }] })).toEqual([]);
+      }
+    });
+
+    it('still needs the switch, soon after the first junction', async () => {
+      expect(await run({ ...script, controls: [left] })).toEqual(['turn-signal:0:D6.3.c']);
+      expect(await run({ ...script, controls: [left, { t: 22.2, indicators: 'right' }] })).toEqual(['turn-signal:0:D6.3.c']);
+    });
   });
 
   // From rn-s (southbound) a left turn into re-e is banned (P.123a). sig-n is green from t = 30.
@@ -687,6 +838,21 @@ describe('stop-line-no-stop and stop-line-no-slow', () => {
     expect(await run({ map, path: STRAIGHT, speed: steps([[8.025, 10], [1, 0], [5, 10]]), durationS: 14 })).toEqual([]);
   });
 
+  it('counts a full stop up to 5 m before a STOP line, and names the distance otherwise', async () => {
+    const map = quiet((m) => unsignalledWest(m, 'stop-sign'));
+    for (const vehicleId of /** @type {const} */ (['car-sedan', 'scooter'])) {
+      // The line is at x 88; the run starts with the centre at x 5.
+      const stopShort = (/** @type {number} */ gapM) => {
+        const drive = 88 - gapM - vehicle(vehicleId).lengthM / 2 - 5;
+        return { map, vehicleId, path: STRAIGHT, speed: steps([[drive / 10, 10], [3, 0], [3, 4]]), durationS: 14 };
+      };
+      const near = await scoreScript(stopShort(4.5));
+      expect(summary(near.report)).toEqual([]);
+      expect(near.report.score).toBe(10);
+      expect(await detailOf(stopShort(5.5), 'stop-sign')).toBe('Bạn không dừng hẳn trong 5 m trước vạch dừng.');
+    }
+  });
+
   it('cites 6.5.n at a give-way line passed fast, and is quiet after slowing', async () => {
     const map = quiet((m) => unsignalledWest(m, 'give-way'));
     expect(await run({ map, path: STRAIGHT, speed: 10, durationS: 10 })).toEqual(['give-way:0:D6.5.n']);
@@ -865,6 +1031,30 @@ describe('gap-ahead', () => {
 });
 
 describe('collision', () => {
+  it('names what was hit', async () => {
+    const texts = {
+      pedestrian: 'Bạn va chạm với người đi bộ.',
+      car: 'Bạn va chạm với ô tô.',
+      motorbike: 'Bạn va chạm với xe máy.',
+      static: 'Bạn va chạm với vật cản.',
+      kerb: 'Bạn va chạm với lề đường.',
+    };
+    for (const [otherKind, text] of Object.entries(texts)) {
+      const event = hit({ otherKind: /** @type {keyof typeof texts} */ (otherKind) });
+      expect(await detailOf({ ...base, speed: 5, events: [{ t: 1, event }] }, 'crash'), otherKind).toBe(text);
+    }
+    const fall = /** @type {FrameEvent} */ ({ type: 'fall' });
+    expect(await detailOf({ ...base, vehicleId: 'scooter', speed: 5, events: [{ t: 1, event: fall }] }, 'crash')).toBe('Bạn bị ngã xe.');
+  });
+
+  it('explains an accident and a contact with the vehicle ahead in the note', async () => {
+    const noteOf = async (/** @type {Parameters<typeof hit>[0]} */ e) =>
+      (await scoreScript({ ...base, speed: 5, events: [{ t: 1, event: hit(e) }] })).report.breaches[0].note?.vi;
+    expect(await noteOf({ otherKind: 'pedestrian' })).toMatch(/^Va chạm với người đi bộ/u);
+    expect(await noteOf({ relSpeed: 6 })).toMatch(/^Va chạm mạnh với xe khác/u);
+    expect(await noteOf({ sameLaneAhead: true })).toMatch(/^Va chạm nhẹ với xe chạy liền trước/u);
+  });
+
   const base = { map: quiet(), path: STRAIGHT, durationS: 3 };
 
   it('never counts a contact while the ego is slower than 0.5 m/s', async () => {

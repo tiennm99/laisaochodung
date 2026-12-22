@@ -7,6 +7,7 @@
 id: following-distance
 title: { vi: "Không giữ khoảng cách an toàn" }
 description: { vi: "Bám quá sát xe phía trước cùng làn." }
+advice: { vi: "Nhả ga, giữ khoảng cách an toàn với xe chạy phía trước cùng làn để kịp dừng khi xe đó phanh gấp." }
 vehicleClasses: [car, motorbike]
 detection:
   type: gap-ahead

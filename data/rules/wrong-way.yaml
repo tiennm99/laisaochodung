@@ -3,6 +3,7 @@
 id: wrong-way
 title: { vi: "Đi ngược chiều" }
 description: { vi: "Đi ngược chiều của đường một chiều hoặc đi vào đường có biển cấm đi ngược chiều." }
+advice: { vi: "Đi đúng chiều của đường một chiều và không đi vào đường có biển cấm đi ngược chiều." }
 vehicleClasses: [car, motorbike]
 detection:
   type: against-lane-dir

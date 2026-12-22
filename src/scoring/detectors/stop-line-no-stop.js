@@ -1,7 +1,8 @@
 /**
  * `stop-line-no-stop`: the front crosses a `stop-sign` line bound to the ego lane, moving
  * forward, and the speed never fell to `stopSpeedMps` over the last `withinM` of travel. Right
- * after a reset the trace is shorter than the window and nothing is judged.
+ * after a reset the trace is shorter than the window and nothing is judged. The detail names the
+ * window, so a driver who stopped farther back learns why the stop did not count.
  */
 
 import { NUMBER } from './common.js';
@@ -12,6 +13,9 @@ import { stopLineCrossed } from './stop-line-common.js';
 
 /** @type {import('./common.js').ParamSpecs} Parameters the rule's `detection.params` must give. */
 export const paramSpec = Object.freeze({ stopSpeedMps: NUMBER, withinM: NUMBER });
+
+/** @type {import('./common.js').DetailSpec} */
+export const detailSpec = Object.freeze({ noStop: ['withinM'] });
 
 /** @returns {State} Fresh state. */
 export function init() {
@@ -28,5 +32,10 @@ export function init() {
 export function detect(state, frame, ctx, params) {
   if (!stopLineCrossed(frame, ctx, 'stop-sign')) return { detectorState: state, active: false, tierInput: {} };
   const minSpeed = ctx.minSpeedWithin(params.withinM);
-  return { detectorState: state, active: Number.isFinite(minSpeed) && minSpeed > params.stopSpeedMps, tierInput: {} };
+  return {
+    detectorState: state,
+    active: Number.isFinite(minSpeed) && minSpeed > params.stopSpeedMps,
+    tierInput: {},
+    detail: { key: 'noStop', values: { withinM: params.withinM } },
+  };
 }

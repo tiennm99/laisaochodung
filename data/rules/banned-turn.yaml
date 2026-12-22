@@ -7,6 +7,7 @@
 id: banned-turn
 title: { vi: "Rẽ hoặc quay đầu nơi có biển cấm" }
 description: { vi: "Rẽ trái, rẽ phải hoặc quay đầu tại nút giao có biển cấm hướng đó từ làn đang đi." }
+advice: { vi: "Quan sát biển báo trước khi vào nút giao và không rẽ, không quay đầu theo hướng bị cấm; hãy đi tiếp và chọn đường khác." }
 vehicleClasses: [car, motorbike]
 detection:
   type: junction-turn

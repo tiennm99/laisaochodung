@@ -1,0 +1,28 @@
+# Continuous horn. The decree does not define "liên tục"; holdS is the game's own, clearly long,
+# threshold. 6.3.b binds a car anywhere, 7.9.k a motorbike only in a built-up area
+# (builtUpDecreeGroups). In the night window night-horn reports the same horn from its first
+# instant, so horn-held.js does not report that hold again, there or after it leaves the window or the
+# zone; a hold reported before the window opens supersedes night-horn.
+id: continuous-horn
+title: { vi: "Bấm còi liên tục" }
+description: { vi: "Giữ còi kêu liên tục trong thời gian dài. Với xe máy, chỉ tính trong khu đông dân cư." }
+advice: { vi: "Chỉ bấm còi ngắn khi cần báo hiệu để tránh nguy hiểm hoặc báo chuẩn bị vượt xe. Khi đường đông, hãy giảm tốc độ và kiên nhẫn chờ." }
+detailTexts:
+  held: { vi: "Bạn giữ còi liên tục từ {holdS} giây trở lên (ngưỡng của trò chơi)." }
+vehicleClasses: [car, motorbike]
+detection:
+  type: horn-held
+  params: { holdS: 5, builtUpDecreeGroups: [D7] }
+  paramBasis: { holdS: design, builtUpDecreeGroups: legal }
+obligation:
+  - sourceId: law36-2024
+    article: Điều 21
+    clause: '2'
+    quote: Không sử dụng còi liên tục
+    url: https://datafiles.chinhphu.vn/cpp/files/vbpq/2026/3/55-vbhn-vpqh.pdf
+supersedes:
+  - { ruleId: night-horn }
+tiers:
+  - danger: 1
+    scoreOnly: false
+    clause: { D6: D6.3.b, D7: D7.9.k }

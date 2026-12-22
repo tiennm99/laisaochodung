@@ -1,0 +1,28 @@
+# Reversing where the law bans it: in a junction, on a crosswalk, on a one-way road or in a
+# no-stopping zone. Cars only: Điều 7 names reversing for three-wheelers alone, and a scooter backing
+# out with the feet is the escape the push-back exists for. The law sets no distance; minReverseM is
+# the game's allowance for a short correction. Backing after a contact is not judged.
+id: reversing
+title: { vi: "Lùi xe ở nơi cấm lùi" }
+description: { vi: "Lùi xe trong nút giao, trên vạch người đi bộ qua đường, trên đường một chiều hoặc trong khu vực cấm dừng." }
+advice: { vi: "Không lùi xe ở những nơi này. Nếu đi quá chỗ cần rẽ, hãy đi tiếp và tìm đường khác để quay lại." }
+detailTexts:
+  junction: { vi: "Bạn lùi xe liên tục từ {minReverseM} m trở lên, vào trong nút giao." }
+  crosswalk: { vi: "Bạn lùi xe liên tục từ {minReverseM} m trở lên, vào vạch người đi bộ qua đường." }
+  oneway: { vi: "Bạn lùi xe liên tục từ {minReverseM} m trở lên trên đường một chiều." }
+  no-stopping: { vi: "Bạn lùi xe liên tục từ {minReverseM} m trở lên trong khu vực cấm dừng." }
+vehicleClasses: [car]
+detection:
+  type: reversing-in-zone
+  params: { minReverseM: 3 }
+  paramBasis: { minReverseM: design }
+obligation:
+  - sourceId: law36-2024
+    article: Điều 16
+    clause: '2'
+    quote: Không được lùi xe ở đường một chiều, khu vực cấm dừng, trên phần đường dành cho người đi bộ qua đường, nơi đường bộ giao nhau
+    url: https://datafiles.chinhphu.vn/cpp/files/vbpq/2026/3/55-vbhn-vpqh.pdf
+tiers:
+  - danger: 3
+    scoreOnly: false
+    clause: { D6: D6.4.e }

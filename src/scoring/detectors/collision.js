@@ -27,6 +27,7 @@
  * @property {number} relSpeed Closing speed in m/s, 0 for a fall.
  * @property {number} impulse Impulse, 0 for a fall.
  * @property {number} index Index of the event in the list the detector read.
+ * @property {CollisionEvent['otherKind'] | 'fall'} hitKind What was hit, or a fall: the detail key.
  */
 
 /** @typedef {Record<string, never>} State */
@@ -48,6 +49,9 @@ export function severityOf(o) {
 
 /** @type {import('./common.js').ParamSpecs} Parameters the rule's `detection.params` must give. */
 export const paramSpec = Object.freeze({});
+
+/** @type {import('./common.js').DetailSpec} */
+export const detailSpec = Object.freeze({ pedestrian: [], car: [], motorbike: [], static: [], kerb: [], fall: [] });
 
 /** @returns {State} Fresh state. */
 export function init() {
@@ -72,7 +76,7 @@ function classify(e, accidentRelSpeed, index) {
     if (fast) kind = 'car-accident';
     else kind = e.sameLaneAhead ? 'same-lane-ahead' : 'car-contact';
   }
-  return { kind, heavy, otherId: e.otherId, relSpeed: e.relSpeed, impulse: e.impulse, index };
+  return { kind, heavy, otherId: e.otherId, relSpeed: e.relSpeed, impulse: e.impulse, index, hitKind: e.otherKind };
 }
 
 /**
@@ -90,10 +94,16 @@ export function detect(state, frame, ctx) {
     const e = events[i];
     /** @type {CollisionOutcome | null} */
     let o = null;
-    if (e.type === 'fall') o = { kind: 'fall', heavy: true, otherId: null, relSpeed: 0, impulse: 0, index: i };
+    if (e.type === 'fall') o = { kind: 'fall', heavy: true, otherId: null, relSpeed: 0, impulse: 0, index: i, hitKind: 'fall' };
     else if (e.type === 'collision' && e.egoSpeed >= contactMinEgoSpeed) o = classify(e, accidentRelSpeed, i);
     if (o && (!worst || severityOf(o) > severityOf(worst))) worst = o;
   }
   if (!worst) return { detectorState: state, active: false, tierInput: {} };
-  return { detectorState: state, active: true, tierInput: { collision: worst, heavy: worst.heavy }, severity: severityOf(worst) };
+  return {
+    detectorState: state,
+    active: true,
+    tierInput: { collision: worst, heavy: worst.heavy },
+    severity: severityOf(worst),
+    detail: { key: worst.hitKind },
+  };
 }

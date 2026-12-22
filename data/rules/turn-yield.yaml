@@ -1,0 +1,26 @@
+# Turning left across an oncoming vehicle and being in contact with it. Judged only at the contact,
+# never for a tight gap. When the player ran the red light just before, red-light stays the only
+# breach (see yield-at-contact.js). minTurnDeg tells a turn from a pass straight on or a wait in the
+# junction; oppositeMaxDeg tells oncoming traffic from crossing traffic.
+id: turn-yield
+title: { vi: "Rẽ trái không nhường đường cho xe đi ngược chiều" }
+description: { vi: "Rẽ trái hoặc quay đầu tại nút giao và va chạm với xe đang đi tới từ hướng ngược chiều." }
+advice: { vi: "Khi rẽ trái, chờ xe đi ngược chiều qua hết rồi mới rẽ, kể cả khi đèn đang xanh." }
+detailTexts:
+  car: { vi: "Bạn đang rẽ trái và va chạm với ô tô đi tới từ hướng ngược chiều." }
+  motorbike: { vi: "Bạn đang rẽ trái và va chạm với xe máy đi tới từ hướng ngược chiều." }
+vehicleClasses: [car, motorbike]
+detection:
+  type: yield-at-contact
+  params: { mode: turn, minTurnDeg: 20, oppositeMaxDeg: 30 }
+  paramBasis: { mode: legal, minTurnDeg: design, oppositeMaxDeg: design }
+obligation:
+  - sourceId: law36-2024
+    article: Điều 15
+    clause: '3'
+    quote: phải nhường đường cho người đi bộ, xe thô sơ, xe đi ngược chiều và chỉ chuyển hướng khi không gây trở ngại hoặc nguy hiểm cho người, phương tiện khác.
+    url: https://datafiles.chinhphu.vn/cpp/files/vbpq/2026/3/55-vbhn-vpqh.pdf
+tiers:
+  - danger: 3
+    scoreOnly: false
+    clause: { D6: D6.5.m, D7: D7.5.c }

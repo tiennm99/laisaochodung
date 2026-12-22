@@ -1,7 +1,7 @@
 /**
  * Per-step derived context shared by every detector, and the small "core" state it needs across
  * steps (previous position, odometer, speed trace, indicator history, junction traversal, last
- * known limit). The core state is plain JSON and lives inside the scorer state.
+ * known limit, last contact). The core state is plain JSON and lives inside the scorer state.
  */
 
 import { DISCONTINUITY_EVENTS } from '../contracts/telemetry.js';
@@ -9,7 +9,7 @@ import { findSpeedDefault, isMultiLaneRoad } from '../contracts/speed-limit.js';
 import { DT, mpsToKmh } from '../contracts/units.js';
 import { angleDiff, headingVector, leftVector } from '../geometry/index.js';
 import { crossedLines, laneById, laneHeadingAt, locate, zonesAt } from '../map-query/index.js';
-import { actorInfo } from './detectors/common.js';
+import { actorInfo, heldFor, holdSince } from './detectors/common.js';
 
 /** @typedef {import('../contracts/index.js').Frame} Frame */
 /** @typedef {import('../contracts/index.js').GameMap} GameMap */
@@ -61,6 +61,19 @@ export function actorRangeOf(bundle) {
   return max + ACTOR_RANGE_MARGIN_M;
 }
 
+/** Kinds of the other party whose contact obliges the driver to stop at the scene. */
+const SCENE_KINDS = Object.freeze(['car', 'motorbike', 'pedestrian']);
+
+/**
+ * Speed below which the ego counts as stopped, read from the rule that judges stops.
+ * @param {RulesBundle} bundle Bundle.
+ * @returns {number} Speed in m/s, 0 when no rule judges stops.
+ */
+export function stoppedSpeedOf(bundle) {
+  const v = bundle.rules.find((r) => r.detection.type === 'stopped-in-zone')?.detection.params.stoppedSpeedMps;
+  return typeof v === 'number' ? v : 0;
+}
+
 /**
  * An active actor near the ego, in the ego frame.
  * @typedef {object} NearActor
@@ -82,6 +95,7 @@ export function actorRangeOf(bundle) {
  * @property {Map<string, import('../contracts/index.js').Clause>} clausesById Clauses.
  * @property {Map<string, import('../contracts/index.js').Source>} sourcesById Sources.
  * @property {number} actorRangeM Radius of the per-step actor list (`actorRangeOf`).
+ * @property {number} stoppedSpeedMps Speed below which the ego counts as stopped (`stoppedSpeedOf`).
  */
 
 /**
@@ -96,6 +110,9 @@ export function actorRangeOf(bundle) {
  * @property {number} [exitHeading] Heading on exit.
  * @property {string | null} [exitLaneId] Lane on exit.
  * @property {number} [exitT] Time of exit.
+ * @property {number} [exitOdo] Odometer at exit.
+ * @property {{odo: number, t: number} | null} [prevExit] Exit of the junction pass before this one,
+ *   null when there is none since the run start or the last discontinuity.
  */
 
 /**
@@ -118,6 +135,9 @@ export function actorRangeOf(bundle) {
  * @property {JunctionPass | null} lastExit Last completed junction pass.
  * @property {string | null} lastLaneId Last lane under the ego.
  * @property {LimitInfo | null} lastLimit Last limit found in a lane.
+ * @property {{t: number, movingSinceT: number | null} | null} contact Last contact with a vehicle or
+ *   a pedestrian, charged or not, and since when the ego has moved on from it; null once it has
+ *   driven off, and after a reset.
  */
 
 /**
@@ -152,6 +172,8 @@ export function actorRangeOf(bundle) {
  * @property {boolean} junctionEntered Entered a junction this step.
  * @property {JunctionPass | null} junctionExit Junction pass completed this step.
  * @property {JunctionPass | null} lastExit Last completed junction pass.
+ * @property {boolean} postContact The ego had a contact with a vehicle or a pedestrian and has not
+ *   driven off yet: moved for `postContactMoveS` without a stop.
  * @property {NearActor[]} actors Active actors within `env.actorRangeM` of the ego, in frame
  *   order; detectors read actors only from this list.
  * @property {import('../contracts/index.js').FrameEvent[]} [contacts] Collision and fall events
@@ -210,6 +232,7 @@ export function initialCore() {
     lastExit: null,
     lastLaneId: null,
     lastLimit: null,
+    contact: null,
   };
 }
 
@@ -220,6 +243,24 @@ export function initialCore() {
  */
 export function isDiscontinuity(frame) {
   return frame.events.some((e) => DISCONTINUITY_EVENTS.includes(e.type));
+}
+
+/**
+ * Contact tracking after a frame. A contact is kept until the ego has moved for `postContactMoveS`
+ * without a stop; a reset clears it, a fall does not.
+ * @param {ScorerEnv} env Static inputs.
+ * @param {CoreState['contact']} prev Contact so far.
+ * @param {Frame} frame Frame.
+ * @returns {CoreState['contact']} Contact still holding, or null.
+ */
+function stepContact(env, prev, frame) {
+  if (frame.events.some((e) => e.type === 'reset')) return null;
+  const hit = frame.events.some((e) => e.type === 'collision' && SCENE_KINDS.includes(e.otherKind));
+  const contact = hit ? { t: frame.t, movingSinceT: null } : prev;
+  if (contact === null) return null;
+  const movingSinceT = holdSince(contact.movingSinceT, Math.abs(frame.ego.speed) > env.stoppedSpeedMps, frame.t);
+  if (heldFor(movingSinceT, frame.t, env.bundle.scoring.postContactMoveS)) return null;
+  return { t: contact.t, movingSinceT };
 }
 
 /**
@@ -306,7 +347,7 @@ export function stepCore(env, core, frame) {
   if (junction && loc.junctionId !== junction.id) {
     // The lane heading is the cleaner travel heading, unless the ego drives against that lane.
     const exitHeading = laneHeading !== null && !against ? laneHeading : ego.heading;
-    junctionExit = { ...junction, exitHeading, exitLaneId: loc.laneId, exitT: frame.t };
+    junctionExit = { ...junction, exitHeading, exitLaneId: loc.laneId, exitT: frame.t, exitOdo: odo };
     lastExit = junctionExit;
     junction = null;
   }
@@ -322,9 +363,12 @@ export function stepCore(env, core, frame) {
       entryHeading: withLane ? /** @type {number} */ (entryLaneHeading) : prev.heading,
       entryOdo: odo,
       entryT: frame.t,
+      prevExit: lastExit ? { odo: lastExit.exitOdo ?? odo, t: lastExit.exitT ?? frame.t } : null,
     };
     junctionEntered = true;
   }
+
+  const contact = stepContact(env, core.contact, frame);
 
   /** @type {CoreState} */
   const next = {
@@ -337,6 +381,7 @@ export function stepCore(env, core, frame) {
     lastExit,
     lastLaneId: loc.laneId ?? base.lastLaneId,
     lastLimit: laneLimit ?? base.lastLimit,
+    contact,
   };
   /** @type {StepContext} */
   const ctx = {
@@ -368,6 +413,7 @@ export function stepCore(env, core, frame) {
     junctionEntered,
     junctionExit,
     lastExit,
+    postContact: contact !== null,
     actors: nearActors(env, frame),
   };
   return { core: next, ctx };

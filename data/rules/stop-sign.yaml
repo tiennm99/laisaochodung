@@ -1,12 +1,17 @@
 # STOP line (R.122): the front crosses it without the speed ever reaching stopSpeedMps within the
-# last withinM before it. No dedicated clause exists; it is the sign-and-marking catch-all.
+# last withinM before it. withinM 5 is a design value (QCVN 41 gives no distance): a full stop up to
+# about one car length early counts, one behind a queued car does not. No dedicated clause exists; it
+# is the sign-and-marking catch-all.
 id: stop-sign
 title: { vi: "Không dừng lại tại biển STOP" }
 description: { vi: "Đi qua vạch dừng của biển \"Dừng lại\" mà không dừng hẳn." }
+advice: { vi: "Dừng hẳn xe ngay trước vạch dừng, quan sát các hướng, thấy an toàn rồi mới đi tiếp." }
+detailTexts:
+  noStop: { vi: "Bạn không dừng hẳn trong {withinM} m trước vạch dừng." }
 vehicleClasses: [car, motorbike]
 detection:
   type: stop-line-no-stop
-  params: { stopSpeedMps: 0.5, withinM: 3 }
+  params: { stopSpeedMps: 0.5, withinM: 5 }
   paramBasis: { stopSpeedMps: design, withinM: design }
 obligation:
   - sourceId: qcvn41-2024

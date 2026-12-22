@@ -7,6 +7,8 @@
 # agree, so every record is verified under the two-copies-one-official rule.
 # Quotes are the full điểm from the consolidated copy with the ND 238 annotations removed; the
 # ND 238 inserted phrase is quoted separately under `amendments`, from the official gazette.
+# Records whose url is the signed scan were read on its pages; ND 238 Điều 19 amends none of those
+# điểm. The suspension of D7.9.k comes from Điều 7 khoản 12 điểm b, which names it.
 # D6.10.a: the consolidated copy misprints "để" as "đế"; the quote uses the signed text's "để".
 
 - id: D6.1.a
@@ -150,6 +152,21 @@
   verified: true
   checkedOn: "2026-11-23"
 
+- id: D6.4.e
+  fineVnd: { min: 2000000, max: 3000000 }
+  licencePoints: 0
+  suspensionMonths: null
+  citation:
+    sourceId: nd168-2024
+    article: Điều 6
+    clause: "4"
+    point: e
+    quote: "Lùi xe ở đường một chiều, đường có biển “Cấm đi ngược chiều”, khu vực cấm dừng, trên phần đường dành cho người đi bộ qua đường, nơi đường bộ giao nhau, nơi đường bộ giao nhau cùng mức với đường sắt, nơi tầm nhìn bị che khuất; lùi xe không quan sát hai bên, phía sau xe hoặc không có tín hiệu lùi xe, trừ hành vi vi phạm quy định tại điểm đ khoản 11 Điều này;"
+    url: "https://storage-vnportal.vnpt.vn/gov-tha/6443/FileQuanTriTinTuc/NĐ%20So%20168_2024%20XU%20PHAT%20VPHC%20GTĐB638714994106201900.pdf"
+  effectiveFrom: "2025-01-01"
+  verified: true
+  checkedOn: "2026-12-22"
+
 - id: D6.4.k
   fineVnd: { min: 2000000, max: 3000000 }
   licencePoints: 0
@@ -230,6 +247,21 @@
   effectiveFrom: "2025-01-01"
   verified: true
   checkedOn: "2026-11-23"
+
+- id: D6.5.m
+  fineVnd: { min: 4000000, max: 6000000 }
+  licencePoints: 0
+  suspensionMonths: null
+  citation:
+    sourceId: nd168-2024
+    article: Điều 6
+    clause: "5"
+    point: m
+    quote: "Chuyển hướng không nhường đường cho: các xe đi ngược chiều; người đi bộ, xe thô sơ đang qua đường tại nơi không có vạch kẻ đường cho người đi bộ;"
+    url: "https://storage-vnportal.vnpt.vn/gov-tha/6443/FileQuanTriTinTuc/NĐ%20So%20168_2024%20XU%20PHAT%20VPHC%20GTĐB638714994106201900.pdf"
+  effectiveFrom: "2025-01-01"
+  verified: true
+  checkedOn: "2026-12-22"
 
 - id: D6.5.n
   fineVnd: { min: 4000000, max: 6000000 }
@@ -567,6 +599,21 @@
   verified: true
   checkedOn: "2026-11-23"
 
+- id: D7.5.c
+  fineVnd: { min: 1000000, max: 2000000 }
+  licencePoints: 2
+  suspensionMonths: null
+  citation:
+    sourceId: nd168-2024
+    article: Điều 7
+    clause: "5"
+    point: c
+    quote: "Chuyển hướng không nhường đường cho: các xe đi ngược chiều; người đi bộ, xe thô sơ đang qua đường tại nơi không có vạch kẻ đường cho người đi bộ."
+    url: "https://storage-vnportal.vnpt.vn/gov-tha/6443/FileQuanTriTinTuc/NĐ%20So%20168_2024%20XU%20PHAT%20VPHC%20GTĐB638714994106201900.pdf"
+  effectiveFrom: "2025-01-01"
+  verified: true
+  checkedOn: "2026-12-22"
+
 - id: D7.6.b
   fineVnd: { min: 2000000, max: 3000000 }
   licencePoints: 2
@@ -647,6 +694,21 @@
   effectiveFrom: "2025-01-01"
   verified: true
   checkedOn: "2026-11-23"
+
+- id: D7.9.k
+  fineVnd: { min: 8000000, max: 10000000 }
+  licencePoints: 0
+  suspensionMonths: { min: 10, max: 12 }
+  citation:
+    sourceId: nd168-2024
+    article: Điều 7
+    clause: "9"
+    point: k
+    quote: "Sử dụng còi, rú ga (nẹt pô) liên tục trong khu đông dân cư, khu vực cơ sở khám bệnh, chữa bệnh, trừ các xe ưu tiên đang đi làm nhiệm vụ theo quy định."
+    url: "https://storage-vnportal.vnpt.vn/gov-tha/6443/FileQuanTriTinTuc/NĐ%20So%20168_2024%20XU%20PHAT%20VPHC%20GTĐB638714994106201900.pdf"
+  effectiveFrom: "2025-01-01"
+  verified: true
+  checkedOn: "2026-12-22"
 
 - id: D7.10.a
   fineVnd: { min: 10000000, max: 14000000 }

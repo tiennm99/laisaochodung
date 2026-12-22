@@ -4,6 +4,7 @@
 id: crosswalk-yield
 title: { vi: "Không nhường đường cho người đi bộ" }
 description: { vi: "Đi vào vạch người đi bộ qua đường khi đang có người đi bộ trên đó." }
+advice: { vi: "Giảm tốc độ khi tới vạch người đi bộ qua đường, dừng lại trước vạch và nhường cho người đi bộ qua hẳn rồi mới đi tiếp." }
 vehicleClasses: [car, motorbike]
 detection:
   type: crosswalk-occupied

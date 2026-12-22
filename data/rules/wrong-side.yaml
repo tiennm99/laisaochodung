@@ -5,6 +5,7 @@
 id: wrong-side
 title: { vi: "Đi không đúng phần đường" }
 description: { vi: "Đi vào làn ngược chiều qua vạch liền, hoặc đi lâu trong làn ngược chiều, hoặc đi vào nút giao trên làn ngược chiều." }
+advice: { vi: "Đi bên phải theo chiều đi của mình và không lấn sang làn ngược chiều qua vạch liền." }
 vehicleClasses: [car, motorbike]
 detection:
   type: against-lane-dir

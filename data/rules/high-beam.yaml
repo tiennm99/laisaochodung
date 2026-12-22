@@ -5,6 +5,7 @@
 id: high-beam
 title: { vi: "Dùng đèn chiếu xa sai quy định" }
 description: { vi: "Bật đèn chiếu xa trên đường có chiếu sáng trong khu đông dân cư, khi gặp xe ngược chiều, người đi bộ qua đường, hoặc khi rẽ tại nút giao." }
+advice: { vi: "Tắt đèn chiếu xa và bật đèn chiếu gần khi đi trên phố có đèn đường, khi gặp xe ngược chiều hoặc người đi bộ qua đường, và khi rẽ." }
 vehicleClasses: [car, motorbike]
 detection:
   type: high-beam-misuse

@@ -23,3 +23,7 @@ accidentRelSpeed: 4.2
 # vehicle below this speed at the contact as standing (collision-policy.yaml,
 # rightOfWayViolations).
 contactMinEgoSpeed: 0.5
+# After any contact with a vehicle or a pedestrian, charged or not, stopping is never a breach until
+# the ego has moved for this many seconds without a stop: a driver involved in a crash must stop at
+# the scene. Driving off is not judged. Game design.
+postContactMoveS: 3

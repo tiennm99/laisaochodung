@@ -6,6 +6,7 @@
 id: stopping
 title: { vi: "Dừng xe sai quy định" }
 description: { vi: "Dừng xe trong nút giao, sát nút giao, trên vạch người đi bộ qua đường hoặc nơi có biển cấm dừng xe và đỗ xe." }
+advice: { vi: "Không dừng xe trong nút giao, sát nút giao, trên vạch người đi bộ qua đường hoặc nơi có biển cấm; hãy đi qua rồi dừng ở chỗ được phép." }
 vehicleClasses: [car, motorbike]
 detection:
   type: stopped-in-zone

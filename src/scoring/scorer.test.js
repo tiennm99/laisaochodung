@@ -3,7 +3,7 @@ import { DT } from '../contracts/index.js';
 import { buildFrames } from '../testing/index.js';
 import { junctionMap, mapVariant, minimalMap, realBundle, scoreScript, summary, vehicle } from '../../scripts/rules/lib/test-support.js';
 import { createScorer, scoreRun } from './index.js';
-import { resolveBreach } from './resolve.js';
+import { resolveBreach, resolveCrash, resolveDetail } from './resolve.js';
 
 /** @typedef {import('../contracts/index.js').GameMap} GameMap */
 /** @typedef {import('../contracts/index.js').FrameEvent} FrameEvent */
@@ -334,6 +334,37 @@ describe('crash cause on the same step', () => {
 });
 
 describe('breach resolution', () => {
+  it('carries the description and the advice of every shipped rule', async () => {
+    const bundle = await realBundle();
+    const env = /** @type {never} */ ({
+      bundle,
+      group: 'D6',
+      clausesById: new Map(bundle.clauses.map((c) => [c.id, c])),
+      sourcesById: new Map(bundle.sources.map((s) => [s.id, s])),
+    });
+    const frame = /** @type {never} */ ({ tick: 1, t: 1, ego: { pos: { x: 0, y: 0, z: 0 } } });
+    const meta = { episodeId: 'e', kind: /** @type {const} */ ('new') };
+    const outcome = /** @type {const} */ ({ kind: 'static', heavy: false, otherId: null, relSpeed: 1, impulse: 1, index: 0, hitKind: 'static' });
+    expect(bundle.rules).toHaveLength(23);
+    for (const rule of bundle.rules) {
+      const breach = rule.id === 'crash' ? resolveCrash(env, rule, 0, outcome, null, frame, meta) : resolveBreach(env, rule, 0, frame, meta);
+      expect(breach.description, rule.id).toEqual(rule.description);
+      expect(breach.advice?.vi, rule.id).toMatch(/\.$/u);
+      expect(breach.detail, rule.id).toBeUndefined();
+      const tiers = rule.tiers.map((t) => ({ ...t, advice: { vi: 'Riêng bậc này.' } }));
+      if (rule.id !== 'crash') expect(resolveBreach(env, { ...rule, tiers }, 0, frame, meta).advice).toEqual({ vi: 'Riêng bậc này.' });
+    }
+  });
+
+  it('fills detail templates, joins several, and skips a detail the rule does not word', () => {
+    const rule = /** @type {never} */ ({ id: 'r', detailTexts: { a: { vi: 'Nhanh {v} km/h.' }, b: { vi: 'Hai.' }, c: { vi: '{ghost}' } } });
+    expect(resolveDetail(rule, { key: 'a', values: { v: 1.5 } })).toEqual({ vi: 'Nhanh 1,5 km/h.' });
+    expect(resolveDetail(rule, [{ key: 'a', values: { v: 2 } }, { key: 'b' }])).toEqual({ vi: 'Nhanh 2 km/h. Hai.' });
+    expect(resolveDetail(rule, { key: 'z' })).toBeNull();
+    expect(resolveDetail(rule, undefined)).toBeNull();
+    expect(() => resolveDetail(rule, { key: 'c' })).toThrow(/unknown placeholder "\{ghost\}"/);
+  });
+
   it('resolves clause, source, flags and design parameters for the UI', async () => {
     const { report } = await scoreScript({ map: emptyMap(), laneId: 'rw-e', startS: 5, durationS: 3, speed: 57 / 3.6 });
     const b = report.breaches[0];

@@ -3,6 +3,7 @@
 id: no-entry
 title: { vi: "Đi vào đường cấm" }
 description: { vi: "Đi vào đường hoặc khu vực có biển cấm đi vào đối với loại xe đang điều khiển." }
+advice: { vi: "Quan sát biển báo ở đầu đường. Gặp biển cấm loại xe của bạn thì không đi vào, hãy chọn đường khác." }
 vehicleClasses: [car, motorbike]
 detection:
   type: entry-cross

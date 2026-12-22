@@ -2,6 +2,7 @@
 id: night-horn
 title: { vi: "Bấm còi ban đêm trong khu dân cư" }
 description: { vi: "Sử dụng còi từ 22 giờ đến 5 giờ sáng trong khu đông dân cư." }
+advice: { vi: "Không bấm còi vào ban đêm trong khu đông dân cư; hãy giảm tốc độ và chủ động quan sát." }
 vehicleClasses: [car, motorbike]
 detection:
   type: horn-in-window

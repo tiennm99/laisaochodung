@@ -6,7 +6,9 @@
  * 1. A `reset` or `fall` event is a discontinuity: every open episode closes, detector states
  *    start over, and no line-crossing test spans it. A `fall` alone leaves the crash episode open,
  *    so a contact that knocks the rider over escalates one episode instead of opening a second.
- * 2. The step context is derived once (location, zones, limit, crossings, junction pass).
+ * 2. The step context is derived once (location, zones, limit, crossings, junction pass). It also
+ *    says whether the ego is still at the scene of a contact with a vehicle or a pedestrian, where
+ *    stopping is a duty and never a breach.
  * 3. Each applicable rule's detector runs; superseding rules run first and the collision rule
  *    last, so a crash sees every cause that opens or escalates on the same step. Supersession
  *    works in one of two ways per pair. When the two rules cite no clause in common (the
@@ -41,7 +43,7 @@
 
 import { LICENCE_START_POINTS } from '../contracts/score.js';
 import { decreeGroupOf } from '../contracts/vehicle.js';
-import { actorRangeOf, initialCore, poseSpeed, stepCore } from './context.js';
+import { actorRangeOf, initialCore, poseSpeed, stepCore, stoppedSpeedOf } from './context.js';
 import { DETECTORS } from './detectors/index.js';
 import { bothSidesNote, contactFields, decideFault, noticeText } from './fault.js';
 import { resolveBreach, resolveCrash } from './resolve.js';
@@ -208,6 +210,7 @@ export function createScorer(bundle, map, vehicleInfo, options = {}) {
     clausesById: new Map(bundle.clauses.map((c) => [c.id, c])),
     sourcesById: new Map(bundle.sources.map((s) => [s.id, s])),
     actorRangeM: actorRangeOf(bundle),
+    stoppedSpeedMps: stoppedSpeedOf(bundle),
   };
   const rules = orderedRules(bundle, vehicleInfo);
   for (const r of rules) {
@@ -329,7 +332,7 @@ export function createScorer(bundle, map, vehicleInfo, options = {}) {
 
     /** @type {Record<string, unknown>} */
     const nextDetectors = {};
-    /** @type {{rule: Rule, tierIndex: number, severity: number, input: Record<string, unknown>, basisVerified: boolean}[]} */
+    /** @type {{rule: Rule, tierIndex: number, severity: number, input: Record<string, unknown>, basisVerified: boolean, detail: import('./detectors/common.js').DetectorResult['detail']}[]} */
     const active = [];
     /**
      * Runs the detectors of some rules and adds the active ones to `active`.
@@ -351,7 +354,7 @@ export function createScorer(bundle, map, vehicleInfo, options = {}) {
         if (!res.active) continue;
         const tierIndex = selectTier(rule, res.tierInput, group);
         if (tierIndex < 0) continue;
-        found.push({ rule, tierIndex, severity: res.severity ?? tierIndex, input: res.tierInput, basisVerified: res.basisVerified ?? true });
+        found.push({ rule, tierIndex, severity: res.severity ?? tierIndex, input: res.tierInput, basisVerified: res.basisVerified ?? true, detail: res.detail });
       }
       active.push(...found);
       return found;
@@ -420,13 +423,13 @@ export function createScorer(bundle, map, vehicleInfo, options = {}) {
           const event = charged[outcome.index];
           const sides =
             event.type === 'collision' && outcome.kind !== 'pedestrian' ? bothSidesNote(decision.cause, contactFields(event).otherViolations) : null;
-          breach = resolveCrash(env, a.rule, a.tierIndex, outcome, decision.cause, frame, meta, sides);
+          breach = resolveCrash(env, a.rule, a.tierIndex, outcome, decision.cause, frame, meta, sides, a.detail);
           if (outcome.kind === 'pedestrian') {
             pedestrianHit = true;
             if (endOnPedestrianHit) ended = 'crash';
           }
         } else {
-          breach = resolveBreach(env, a.rule, a.tierIndex, frame, meta, a.basisVerified);
+          breach = resolveBreach(env, a.rule, a.tierIndex, frame, meta, a.basisVerified, a.detail);
         }
         breaches.push(breach);
         /** @type {Episode} */

@@ -13,6 +13,9 @@ import { heldFor, holdSince, NUMBER } from './common.js';
 /** @type {import('./common.js').ParamSpecs} Parameters the rule's `detection.params` must give. */
 export const paramSpec = Object.freeze({ minOverKmh: NUMBER, sustainS: NUMBER });
 
+/** @type {import('./common.js').DetailSpec} */
+export const detailSpec = Object.freeze({ over: ['speedKmh', 'limitKmh'] });
+
 /** @returns {State} Fresh state. */
 export function init() {
   return { overSince: null };
@@ -29,10 +32,14 @@ export function detect(state, frame, ctx, params) {
   const over = ctx.limit ? Math.round((ctx.speedKmh - ctx.limit.kmh) * 1e6) / 1e6 : null;
   const cond = over !== null && over >= params.minOverKmh;
   const overSince = holdSince(state.overSince, cond, ctx.t);
+  const active = cond && heldFor(overSince, ctx.t, params.sustainS);
   return {
     detectorState: { overSince },
-    active: cond && heldFor(overSince, ctx.t, params.sustainS),
+    active,
     tierInput: { overKmh: over },
     basisVerified: ctx.limit ? ctx.limit.verified : true,
+    ...(active && ctx.limit
+      ? { detail: { key: 'over', values: { speedKmh: Math.round(ctx.speedKmh), limitKmh: Math.round(ctx.limit.kmh) } } }
+      : {}),
   };
 }

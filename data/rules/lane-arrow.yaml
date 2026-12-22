@@ -1,0 +1,30 @@
+# Leaving a junction by a movement the painted arrow of the approach lane does not show (marking
+# 9.3), straight on included. Only lanes with an arrow are judged, and a left arrow also permits a
+# U-turn. No official text assigns this act to a điểm of ND 168: the sign-and-marking clause applies
+# by reading, hence `inferred`. backExemptMaxMps is the slow-backing band of turn-signal. A
+# movement a restriction sign bans is reported by banned-turn alone (see lane-arrow-turn.js).
+id: lane-arrow
+title: { vi: "Đi sai hướng mũi tên trên làn đường" }
+description: { vi: "Qua nút giao theo hướng khác với hướng mũi tên vẽ trên mặt đường của làn đang đi." }
+advice: { vi: "Quan sát mũi tên trên mặt đường và chuyển sớm sang làn có mũi tên đúng hướng cần đi. Nếu đã vào sai làn, hãy đi theo hướng mũi tên rồi tìm đường khác." }
+detailTexts:
+  straight: { vi: "Bạn đi thẳng từ làn có mũi tên không chỉ hướng đi thẳng." }
+  left: { vi: "Bạn rẽ trái từ làn có mũi tên không chỉ hướng rẽ trái." }
+  right: { vi: "Bạn rẽ phải từ làn có mũi tên không chỉ hướng rẽ phải." }
+  uturn: { vi: "Bạn quay đầu từ làn có mũi tên không chỉ hướng rẽ trái hoặc quay đầu." }
+vehicleClasses: [car, motorbike]
+detection:
+  type: lane-arrow-turn
+  params: { turnMinDeg: 45, uturnMinDeg: 135, backExemptMaxMps: 1.2 }
+  paramBasis: { turnMinDeg: design, uturnMinDeg: design, backExemptMaxMps: design }
+obligation:
+  - sourceId: qcvn41-2024
+    article: Phụ lục G
+    point: Vạch 9.3
+    quote: Vạch mũi tên chỉ hướng trên mặt đường được sử dụng để chỉ hướng xe phải đi.
+    url: https://datafiles.chinhphu.vn/cpp/files/vbpq/2024/11/51-bgtvt-kem.pdf
+tiers:
+  - danger: 2
+    scoreOnly: false
+    inferred: true
+    clause: { D6: D6.1.a, D7: D7.1.a }

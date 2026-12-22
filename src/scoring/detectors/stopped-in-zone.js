@@ -10,7 +10,8 @@
  * pedestrian on a crosswalk ahead within `lineAheadM` (anywhere across it); an active actor
  * ahead in the ego's path within `actorAheadM` (bumper gap) and `corridorHalfWidthM` plus the
  * actor's half width; and, inside a junction, any moving actor within `yieldRadiusM` (waiting to
- * turn across traffic or for a pedestrian).
+ * turn across traffic or for a pedestrian). A driver involved in a crash must stop at the scene,
+ * so every stop after a contact is exempt until the ego has driven off again (`ctx.postContact`).
  *
  * The rule's tiers are ordered by place, not by seriousness, so the detector gives each place its
  * episode severity from `placeSeverity`: a stop that continues from a junction onto a crosswalk
@@ -130,7 +131,7 @@ function exempt(frame, ctx, params) {
 export function detect(state, frame, ctx, params) {
   const stopped = ctx.speed < params.stoppedSpeedMps;
   const place = stopped ? placeOf(ctx, params) : null;
-  const cond = place !== null && !exempt(frame, ctx, params);
+  const cond = place !== null && !ctx.postContact && !exempt(frame, ctx, params);
   const since = holdSince(state.since, cond, ctx.t);
   const active = cond && heldFor(since, ctx.t, params.minStopS);
   return {

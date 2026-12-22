@@ -2,6 +2,7 @@
 id: pavement
 title: { vi: "Đi trên vỉa hè" }
 description: { vi: "Điều khiển xe đi trên vỉa hè." }
+advice: { vi: "Đi đúng làn đường, phần đường dành cho xe; vỉa hè là nơi dành cho người đi bộ." }
 vehicleClasses: [car, motorbike]
 detection:
   type: footprint-in-polygon

@@ -22,7 +22,18 @@ import { headingVector, leftVector, segmentIntersection } from '../../geometry/i
  * @property {number} [severity] Episode escalation rank; defaults to the tier index.
  * @property {boolean} [basisVerified] False when the detection used unverified legal data (an
  *   unverified TT 38 default limit); defaults to true.
+ * @property {BreachDetail | BreachDetail[]} [detail] What was measured, for `Breach.detail`; several
+ *   entries give several sentences, in order.
  */
+
+/**
+ * One measured fact of a breach: the rule's `detailTexts[key]` template and the values of its
+ * `{name}` placeholders. Detectors give keys and numbers only; the wording lives in the rule data.
+ * @typedef {object} BreachDetail
+ * @property {string} key Key into the rule's `detailTexts`.
+ * @property {Readonly<Record<string, number>>} [values] Placeholder values, already rounded for display.
+ */
+/** @typedef {Readonly<Record<string, ReadonlyArray<string>>>} DetailSpec Placeholder names per detail key. */
 
 /**
  * Shape of one detector parameter, checked by the rules validator: a finite number, one of some
@@ -44,6 +55,8 @@ export const OPTIONAL_NUMBER = Object.freeze({ type: /** @type {const} */ ('numb
 /**
  * @typedef {object} Detector
  * @property {ParamSpecs} paramSpec The parameters `detection.params` must give, and no others.
+ * @property {DetailSpec} [detailSpec] The detail keys the detector may report, each with the
+ *   placeholders it fills; the rules validator checks `detailTexts` against it.
  * @property {() => unknown} init Fresh state.
  * @property {(state: never, frame: Frame, ctx: StepContext, params: never) => DetectorResult} detect
  *   One step. Each detector declares its own state and params shapes; the scorer passes the

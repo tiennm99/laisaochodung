@@ -3,6 +3,7 @@
 id: give-way
 title: { vi: "Không nhường đường khi ra đường ưu tiên" }
 description: { vi: "Từ đường không ưu tiên đi vào nút giao mà không giảm tốc độ để nhường đường." }
+advice: { vi: "Giảm tốc độ trước khi ra đường ưu tiên, quan sát mọi hướng và nhường cho xe trên đường ưu tiên đi trước." }
 vehicleClasses: [car, motorbike]
 detection:
   type: stop-line-no-slow

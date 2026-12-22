@@ -49,8 +49,8 @@ faultRows:
   - { id: ego-strikes, when: ego-strikes, result: deduction }
   - { id: otherwise, when: otherwise, result: notice }
 # Every rule's episode contributes to a contact except these. Game design ("ngưỡng của trò
-# chơi"): a horn at night cannot cause a contact, although 10.b lists its clause.
-nonContributingRules: [night-horn]
+# chơi"): a horn, at night or held, cannot cause a contact, although 10.b lists its clauses.
+nonContributingRules: [night-horn, continuous-horn]
 # Being hit from behind is the player's fault only after a cut-in or an unsignalled turn put
 # them wrongly in front.
 rearEndContributingRules: [lane-change, turn-signal]

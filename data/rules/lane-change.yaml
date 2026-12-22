@@ -15,6 +15,12 @@
 id: lane-change
 title: { vi: "Chuyển làn không đúng quy định" }
 description: { vi: "Chuyển làn không xi nhan trước, qua vạch liền, chuyển hai làn một lúc hoặc không bảo đảm khoảng cách an toàn." }
+advice: { vi: "Chọn nơi vạch kẻ cho phép, bật xi nhan báo trước, quan sát phía trước, phía sau và hai bên, rồi chỉ chuyển sang một làn liền kề khi đủ khoảng cách an toàn." }
+detailTexts:
+  noSignal: { vi: "Bạn chưa bật xi nhan về phía làn mới ít nhất {signalLeadS} giây trước khi chuyển làn." }
+  solidLine: { vi: "Bạn chuyển làn qua vạch liền, nơi không được phép chuyển làn." }
+  twoLanes: { vi: "Bạn chuyển liền hai làn trong vòng {skipWindowS} giây." }
+  unsafeGap: { vi: "Bạn chuyển làn khi xe ở làn bên cạnh còn quá gần." }
 vehicleClasses: [car, motorbike]
 detection:
   type: lane-line-cross
@@ -35,4 +41,3 @@ tiers:
     danger: 3
     scoreOnly: false
     clause: { D6: D6.2.a, D7: D7.1.e }
-    note: { vi: "Chuyển làn khi có xe ở làn bên cạnh quá gần." }

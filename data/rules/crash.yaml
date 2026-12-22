@@ -9,6 +9,14 @@
 id: crash
 title: { vi: "Va chạm" }
 description: { vi: "Va chạm với người đi bộ, xe khác, vật cản hoặc ngã xe." }
+advice: { vi: "Luôn quan sát, giảm tốc độ hoặc dừng lại khi cần để bảo đảm an toàn. Nếu đã va chạm, hãy dừng xe ngay." }
+detailTexts:
+  pedestrian: { vi: "Bạn va chạm với người đi bộ." }
+  car: { vi: "Bạn va chạm với ô tô." }
+  motorbike: { vi: "Bạn va chạm với xe máy." }
+  static: { vi: "Bạn va chạm với vật cản." }
+  kerb: { vi: "Bạn va chạm với lề đường." }
+  fall: { vi: "Bạn bị ngã xe." }
 vehicleClasses: [car, motorbike]
 detection:
   type: collision
