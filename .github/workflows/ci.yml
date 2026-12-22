@@ -8,11 +8,17 @@ on:
 permissions:
   contents: read
 
+# A new commit on a pull request cancels the run of the one before. Each push to main has a group
+# of its own, so none is cancelled or held back.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  check:
+  # `unit` and `e2e` run side by side; the Pages build waits for both.
+  unit:
     runs-on: ubuntu-latest
-    # The e2e suite drives two full runs in software WebGL (about 4.5 min on a desktop CPU).
-    timeout-minutes: 40
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -22,6 +28,18 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm test
+
+  e2e:
+    runs-on: ubuntu-latest
+    # The suite drives full runs in software WebGL, one browser at a time.
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
       # No separate build step: the e2e preview server runs `npm run build` (release gate included).
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
@@ -35,7 +53,7 @@ jobs:
 
   # GitHub Pages serves the site under /<repo>/; Cloudflare Pages builds the root path itself.
   pages-build:
-    needs: check
+    needs: [unit, e2e]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -49,6 +67,8 @@ jobs:
       - run: npm run build
         env:
           SITE_BASE: /${{ github.event.repository.name }}/
+          # Absolute address for the social tags.
+          SITE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
       - uses: actions/upload-pages-artifact@v5
         with:
           path: ./dist
