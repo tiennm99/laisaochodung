@@ -44,3 +44,10 @@ body {
   outline: 3px solid var(--color-police-600);
   outline-offset: 2px;
 }
+
+/* A lit indicator stays lit instead of blinking for players who ask for less motion. */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --animate-blink: none;
+  }
+}

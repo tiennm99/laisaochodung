@@ -18,14 +18,18 @@
 /**
  * Creates the replaying stub.
  * @param {StubStates} states Recorded states (e.g. `tests/fixtures/hud-states.json`).
- * @param {{stepMs?: number}} [options] Delay between replayed states.
+ * @param {object} [options] Options.
+ * @param {number} [options.stepMs] Delay between replayed states.
+ * @param {import('../../contracts/hud.js').StartErrorCode | null} [options.failStart] Reject the first
+ *   `start` with this error code; later starts work, so a retry recovers.
  * @returns {GameApi & {calls: string[]}} Stub API; `calls` logs every call for tests. `start` is
- *   logged as `start:<map>:<vehicle>`, followed by `:<options JSON>` when options are given. Only
- *   `mode` changes the replay: a free run emits the recorded states with `mode: 'free'`, no `nav`
- *   and a `breachCount` counted from its toasts, and finishes only on `quit`. `controls` calls are logged as `hold:<action>:<on>`,
+ *   logged as `start:<map>:<vehicle>`, followed by `:<options JSON>` when options are given. Two
+ *   options change the replay. `mode`: a free run emits the recorded states with `mode: 'free'`, no
+ *   `nav`, no time limit and a `breachCount` counted from its toasts, and finishes only on `quit`.
+ *   `holdAtStart`: the replay stops at `ready` until `resume`; `restart` never holds. `controls` calls are logged as `hold:<action>:<on>`,
  *   `press:<action>` and `steer:<value>` and change nothing.
  */
-export function createStubGame(states, { stepMs = 1500 } = {}) {
+export function createStubGame(states, { stepMs = 1500, failStart = null } = {}) {
   /** @type {Set<(state: HudState) => void>} */
   const listeners = new Set();
   /** @type {ReturnType<typeof setTimeout>[]} */
@@ -36,6 +40,9 @@ export function createStubGame(states, { stepMs = 1500 } = {}) {
   let last = states.ready;
   /** @type {import('../../contracts/hud.js').RunMode} */
   let mode = 'scored';
+  let failing = failStart;
+  /** The run waits at `ready` for `resume`. */
+  let held = false;
 
   /**
    * A recorded state in the current run's mode. A free state counts `breachCount` from the
@@ -45,7 +52,7 @@ export function createStubGame(states, { stepMs = 1500 } = {}) {
    */
   const inMode = (state) =>
     mode === 'free'
-      ? /** @type {HudState} */ ({ ...state, mode: 'free', nav: null, breachCount: new Set(state.toasts.map((b) => b.episodeId)).size })
+      ? /** @type {HudState} */ ({ ...state, mode: 'free', nav: null, timeLeftS: null, breachCount: new Set(state.toasts.map((b) => b.episodeId)).size })
       : { ...state, mode: 'scored' };
   /** @returns {HudState[]} What a run replays after `ready`. */
   const run = () => (mode === 'free' ? [states.running, states.withToasts] : [states.running, states.withToasts, states.finished]);
@@ -66,6 +73,7 @@ export function createStubGame(states, { stepMs = 1500 } = {}) {
   };
   /** @param {Partial<import('../../contracts/score.js').ScoreReport>} [overrides] Report fields. */
   const finish = (overrides) => {
+    held = false;
     clearTimers();
     const report = states.finished.report ? { ...states.finished.report, ...overrides } : undefined;
     emit(inMode({ ...states.finished, report }));
@@ -75,24 +83,39 @@ export function createStubGame(states, { stepMs = 1500 } = {}) {
     calls,
     async start(mapId, vehicleId, options) {
       calls.push(options === undefined ? `start:${mapId}:${vehicleId}` : `start:${mapId}:${vehicleId}:${JSON.stringify(options)}`);
+      clearTimers();
+      if (failing) {
+        const code = failing;
+        failing = null;
+        throw Object.assign(new Error(`The stub refuses to start: ${code}`), { code });
+      }
       mode = options?.mode === 'free' ? 'free' : 'scored';
       emit(inMode(states.ready));
-      play(run());
+      held = options?.holdAtStart === true;
+      if (!held) play(run());
     },
     pause() {
       calls.push('pause');
       if (last.runStatus !== 'running') return;
       clearTimers();
-      emit({ ...last, runStatus: 'paused' });
+      emit({ ...last, runStatus: 'paused', pauseCause: 'player' });
     },
     resume() {
       calls.push('resume');
+      if (held) {
+        held = false;
+        const [first, ...rest] = run();
+        emit(inMode(first));
+        play(rest);
+        return;
+      }
       if (last.runStatus !== 'paused') return;
       emit({ ...last, runStatus: 'running' });
       play(mode === 'free' ? [] : [states.finished]);
     },
-    restart() {
+    async restart() {
       calls.push('restart');
+      held = false;
       emit(inMode(states.ready));
       play(run());
     },

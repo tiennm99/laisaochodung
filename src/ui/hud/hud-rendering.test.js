@@ -53,4 +53,27 @@ describe('HUD rendering', () => {
     expect(car).not.toContain('data-action="pushBack"');
     expect(car).not.toContain('data-testid="hud-reverse"');
   });
+
+  it('shows the remaining time only when the run has a limit, and marks the last 30 seconds', () => {
+    expect(hudHtml({ ...RUNNING, timeLeftS: null }, CAR)).not.toContain('data-testid="hud-time-left"');
+    const calm = /<p[^>]*data-testid="hud-time-left"[^>]*>/u.exec(hudHtml({ ...RUNNING, timeLeftS: 95 }, CAR))?.[0];
+    expect(calm).toContain('data-urgent="false"');
+    expect(calm).not.toContain('text-kepi-500');
+    const html = hudHtml({ ...RUNNING, timeLeftS: 29 }, CAR);
+    const urgent = /<p[^>]*data-testid="hud-time-left"[^>]*>\s*0:29/u.exec(html)?.[0];
+    expect(urgent).toContain('data-urgent="true"');
+    expect(urgent).toMatch(/font-bold text-kepi-500/u);
+  });
+
+  it('says "Quá tốc độ" in place of the unit above the limit', () => {
+    const over = hudHtml({ ...RUNNING, speedKmh: 70, speedLimitKmh: 60 }, CAR);
+    expect(over).toMatch(/data-testid="hud-over-limit"[^>]*>Quá tốc độ</u);
+    expect(over).toMatch(/text-kepi-500[^>]*data-testid="hud-speed"[^>]*>70</u);
+    expect(over).not.toContain('km/h</p>');
+    for (const speedLimitKmh of [70, null]) {
+      const html = hudHtml({ ...RUNNING, speedKmh: 70, speedLimitKmh }, CAR);
+      expect(html).not.toContain('data-testid="hud-over-limit"');
+      expect(html).toContain('km/h</p>');
+    }
+  });
 });

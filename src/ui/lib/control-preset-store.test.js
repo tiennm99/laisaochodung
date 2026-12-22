@@ -45,6 +45,29 @@ describe('control preset store', () => {
     expect(readControlPreset(null)).toBe('simple');
   });
 
+  it('keeps a preset that cannot be stored for the visit, until a later one is stored', () => {
+    const s = memory();
+    let full = true;
+    const storage = { getItem: s.getItem, setItem: (/** @type {string} */ k, /** @type {string} */ v) => (full ? broken.setItem() : s.setItem(k, v)) };
+    writeControlPreset('real', storage);
+    expect(readControlPreset(storage)).toBe('real');
+    full = false;
+    writeControlPreset('simple', storage);
+    expect(readControlPreset(storage)).toBe('simple');
+  });
+
+  it('keeps the preset for the visit where the browser blocks localStorage', () => {
+    const own = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+    Object.defineProperty(globalThis, 'localStorage', { configurable: true, get: broken.getItem });
+    try {
+      expect(writeControlPreset('real')).toBe(false);
+      expect(readControlPreset()).toBe('real');
+    } finally {
+      if (own) Object.defineProperty(globalThis, 'localStorage', own);
+      else Reflect.deleteProperty(globalThis, 'localStorage');
+    }
+  });
+
   it('reports a failed write and rejects an unknown preset', () => {
     expect(writeControlPreset('real', broken)).toBe(false);
     expect(writeControlPreset('real', null)).toBe(false);

@@ -10,6 +10,18 @@
  * `timeout` event, on `runEnded: 'crash'` from the scorer, or on `quit()`; the report then comes
  * from `scorer.report(state, {quit})`. A `fall` needs nothing here: the sim resets itself.
  *
+ * Held start: with `holdAtStart` the run stops at `ready`, its first frame drawn and its input off, so
+ * keys work on whatever dialog the UI shows; `resume()` starts it, and pausing does nothing until then.
+ * `restart()` never holds.
+ *
+ * Pauses: the player's own pause (`player`), a hidden page or a window that lost focus (`background`)
+ * and a lost graphics context (`graphics`). Only `resume()` ends one. While the context is lost,
+ * `resume()` leaves the run paused, so nobody drives blind; once it is back the last frame is drawn
+ * again. A start that finishes on a hidden page goes from `ready` straight to `paused`.
+ *
+ * Failed start: `start` rejects with a `StartError`; the loaders set its code where they know the cause
+ * (`startError`), and anything else is `unknown`.
+ *
  * Mode: each run applies a run mode (`scored` unless the start options say `free`; an unknown value
  * is `scored`). A free run creates the sim with `route: 'off'` and the scorer with
  * `endOnPedestrianHit: false`, and ends only on `quit()`: no finish, timeout or crash ends it. Its
@@ -42,7 +54,9 @@
  * dev builds keep no frames and run no replay check for it.
  */
 
+import { ContractError } from '../contracts/check.js';
 import { neutralInput } from '../contracts/controls.js';
+import { START_ERROR_CODES } from '../contracts/hud.js';
 import { DT } from '../contracts/units.js';
 import { vehicleTuning as physicsVehicleTuning } from '../physics/vehicles/index.js';
 import { resolveControlPreset } from './control-presets.js';
@@ -71,6 +85,9 @@ import { createEndlessStreamer } from './endless.js';
 /** @typedef {import('./input.js').InputOptions} InputOptions */
 /** @typedef {import('../contracts/controls.js').ControlPreset} ControlPreset */
 /** @typedef {import('../contracts/hud.js').RunMode} RunMode */
+/** @typedef {import('../contracts/hud.js').StartError} StartError */
+/** @typedef {import('../contracts/hud.js').StartErrorCode} StartErrorCode */
+/** @typedef {NonNullable<HudState['pauseCause']>} PauseCause */
 
 /** HUD publishing rate between breaches. */
 export const HUD_HZ = 15;
@@ -123,6 +140,22 @@ export function checkRunOptions(options, source) {
 }
 
 /**
+ * Marks an error as a `StartError`. The error object, its class and its message stay; a value that is
+ * not an `Error` is wrapped. A start code already set wins, so the place closest to the cause decides.
+ * @param {unknown} err What was thrown.
+ * @param {StartErrorCode} [code] Code to set.
+ * @returns {StartError} The error with its code.
+ */
+export function startError(err, code = 'unknown') {
+  const error = err instanceof Error ? err : new Error(String(err));
+  if (!START_ERROR_CODES.includes(/** @type {StartError} */ (error).code)) {
+    // Not a plain assignment: a DOMException inherits a read-only `code`.
+    Object.defineProperty(error, 'code', { value: code, configurable: true, enumerable: true, writable: true });
+  }
+  return /** @type {StartError} */ (error);
+}
+
+/**
  * The map with its traffic cap scaled by `agentScale`; the same object when nothing changes.
  * @param {GameMap} map Map.
  * @param {number} agentScale Factor in (0, 1].
@@ -161,6 +194,13 @@ function meanAndP95(samples) {
  */
 
 /**
+ * What a view reports about its graphics context.
+ * @typedef {object} ViewEvents
+ * @property {() => void} onContextLost The browser took the context away; nothing is drawn.
+ * @property {() => void} onContextRestored The context is back, with an empty canvas.
+ */
+
+/**
  * @typedef {object} SessionDeps
  * @property {readonly VehicleInfo[]} vehicles Vehicle catalog.
  * @property {(mapId: string, options: {seed: number}) => Promise<GameMap>} loadMap Loads a built
@@ -177,7 +217,7 @@ function meanAndP95(samples) {
  *   Physics tuning of a catalog vehicle, for the preset's brake mapping; the sim's own lookup by
  *   default.
  * @property {import('../contracts/modules.js').CreateScorer} createScorer Scorer factory.
- * @property {(map: GameMap, vehicle: VehicleInfo) => View} createView View factory.
+ * @property {(map: GameMap, vehicle: VehicleInfo, events: ViewEvents) => View} createView View factory.
  * @property {() => Promise<void>} [prepareView] Loads what `createView` needs (the renderer code),
  *   awaited together with the map, the rules and Rapier, so the home page never loads it.
  * @property {(options: InputOptions) => Input} createInput Input factory.
@@ -187,6 +227,9 @@ function meanAndP95(samples) {
  * @property {() => number} now Clock in milliseconds.
  * @property {EventTarget} keyTarget Where key events arrive.
  * @property {{visibilityState: string} & EventTarget} [visibility] Pauses the run when hidden.
+ * @property {EventTarget} [focusTarget] Pauses the run on its `blur` (the window).
+ * @property {() => boolean} [ownsBlur] Whether a `blur` arriving now comes from the game itself (it
+ *   locked the pointer) and not from the player leaving; such a blur does not pause.
  * @property {boolean} [dev] Dev build checks and frame keeping.
  * @property {(frame: Frame) => void} [assertFrame] Frame check (dev).
  * @property {(map: GameMap) => void} [assertMap] Map check (dev).
@@ -265,6 +308,8 @@ function meanAndP95(samples) {
  * @property {unknown} replayBase Scorer state the kept frames fold from (dev).
  * @property {{state: unknown, keepFrom: number} | null} checkpoint Newest checkpoint (dev, with
  *   traffic or in a free run): the scorer state then and the index in `frames` of the first frame after it.
+ * @property {PauseCause} pauseCause Why the run is paused, while it is.
+ * @property {boolean} contextLost The view has no graphics context at the moment.
  * @property {boolean} endPending The last step ended the run.
  * @property {boolean} publishNow A breach is waiting to be published.
  * @property {number} lastHudMs Time of the last HUD publish.
@@ -320,11 +365,68 @@ export function createSession(deps) {
   const publish = (r, runStatus, report) => {
     if (!r.curr || !r.context || !r.scorer) return;
     const score = report ? report.score : r.scorer.report(r.scorerState, { quit: false }).score;
+    const timeLeftS = r.mode === 'scored' && r.map?.route ? Math.max(0, r.map.route.timeLimitS - r.curr.t) : null;
     r.lastHudMs = deps.now();
     r.publishNow = false;
     emit(
-      hudStateOf({ frame: r.curr, context: r.context, score, breaches: r.breaches, breachCount: r.breachEpisodes.size, notices: r.notices, controlPreset: r.controlPreset, mode: r.mode, runStatus, report }),
+      hudStateOf({
+        frame: r.curr,
+        context: r.context,
+        score,
+        breaches: r.breaches,
+        breachCount: r.breachEpisodes.size,
+        notices: r.notices,
+        controlPreset: r.controlPreset,
+        mode: r.mode,
+        runStatus,
+        timeLeftS,
+        pauseCause: r.pauseCause,
+        report,
+      }),
     );
+  };
+
+  /**
+   * Pauses the current run if it is running.
+   * @param {PauseCause} cause Why.
+   */
+  const pauseRun = (cause) => {
+    const r = run;
+    if (!r || r.status !== 'running') return;
+    r.loop?.stop();
+    r.input?.setDriving(false);
+    r.status = 'paused';
+    r.pauseCause = cause;
+    publish(r, 'paused');
+  };
+
+  /**
+   * The view lost its graphics context: a running run pauses, and a paused one says why its picture
+   * is gone.
+   * @param {Run} r Run of the view.
+   */
+  const contextLost = (r) => {
+    if (run !== r) return;
+    r.contextLost = true;
+    if (r.status === 'paused') {
+      r.pauseCause = 'graphics';
+      publish(r, 'paused');
+    } else pauseRun('graphics');
+  };
+
+  /**
+   * The context is back: draws the last frame again, since the loop is stopped and will not.
+   * @param {Run} r Run of the view.
+   */
+  const contextRestored = (r) => {
+    if (run !== r) return;
+    r.contextLost = false;
+    if (!r.view || !r.curr) return;
+    try {
+      r.view.renderer.render(r.prev, r.curr, 1);
+    } catch (err) {
+      logError('Failed to redraw after the graphics context came back', err);
+    }
   };
 
   /**
@@ -464,13 +566,10 @@ export function createSession(deps) {
     endWithoutReport();
   };
 
-  /**
-   * Publishes a state as finished with no report (the UI says the result is missing).
-   * @param {HudState | null} [base] State to finish; the last published one by default.
-   */
-  const endWithoutReport = (base = last) => {
-    if (!base) return;
-    const { report: _dropped, ...rest } = base;
+  /** Publishes the last state as finished with no report (the UI says the result is missing). */
+  const endWithoutReport = () => {
+    if (!last) return;
+    const { report: _dropped, ...rest } = last;
     void _dropped;
     emit({ ...rest, runStatus: 'finished' });
   };
@@ -512,185 +611,220 @@ export function createSession(deps) {
     }
   };
 
+  /**
+   * Starts a run in the start options' control preset (`simple` by default; an unknown value
+   * is `simple` too) and run mode (`scored` by default; an unknown value is `scored` too). The session-level
+   * `traffic` and `seed` options win over the dev hash query.
+   * @param {string} mapId Map id.
+   * @param {string} vehicleId Vehicle id.
+   * @param {SessionStartOptions} options Start options.
+   * @returns {Promise<void>} Resolves once running or held, or when a newer start or a quit supersedes it.
+   */
+  const startRun = async (mapId, vehicleId, options) => {
+    teardown();
+    seq += 1;
+    const id = seq;
+    last = null;
+    if (typeof mapId !== 'string' || !ID_PATTERN.test(mapId)) throw new Error(`Invalid map id "${String(mapId)}"`);
+    const vehicle = deps.vehicles.find((v) => v.id === vehicleId);
+    if (!vehicle) throw new Error(`Unknown vehicle "${String(vehicleId)}"`);
+    checkRunOptions(options, 'Start option');
+    const query = dev && deps.devRunOptions ? checkRunOptions(deps.devRunOptions(), 'Dev hash query') : {};
+    // Both endless maps run free; the one without traffic also runs traffic off, whatever the
+    // options say.
+    const endless = isEndlessMapId(mapId);
+    const quiet = mapId === ENDLESS_MAP_ID;
+    const trafficOption = quiet ? 'off' : (options.traffic ?? query.traffic ?? 'map');
+    if (!quiet && (options.traffic ?? query.traffic) === 'map' && !deps.loadTrafficParams) throw new Error('Traffic was asked for, but the session has no loadTrafficParams');
+    const runSeed = options.seed ?? query.seed ?? randomSeed();
+    const agentScale = options.agentScale ?? query.agentScale ?? 1;
+    if (endless && !quiet && agentScale !== 1) throw new RangeError(`agentScale does not apply to map ${mapId}, got ${agentScale}`);
+    const tuning = tuningOf(vehicle.id);
+    /** @type {RunMode} */
+    const mode = endless || options.mode === 'free' ? 'free' : 'scored';
+    lastStart = { mapId, vehicleId, options };
+    /** @type {Run} */
+    const r = {
+      id,
+      status: 'loading',
+      map: null,
+      vehicle,
+      bundle: null,
+      sim: null,
+      scorer: null,
+      scorerState: null,
+      context: null,
+      view: null,
+      input: null,
+      loop: null,
+      streamer: null,
+      streamedThisFrame: false,
+      prev: null,
+      curr: null,
+      breaches: [],
+      breachEpisodes: new Set(),
+      notices: [],
+      traffic: 'off',
+      runSeed,
+      controlPreset: 'simple',
+      mode,
+      trafficParams: null,
+      frames: [],
+      replayBase: null,
+      checkpoint: null,
+      pauseCause: 'player',
+      contextLost: false,
+      endPending: false,
+      publishNow: false,
+      lastHudMs: 0,
+    };
+    run = r;
+    wreckLog = dev ? createWreckLog(DT) : null;
+    /** @type {[GameMap, RulesBundle, unknown, TrafficParams | null, void]} */
+    let loaded;
+    const wantsParams = trafficOption === 'map' && deps.loadTrafficParams !== undefined;
+    try {
+      loaded = await Promise.all([
+        deps.loadMap(mapId, { seed: runSeed }),
+        deps.loadRules(),
+        deps.loadRapier(),
+        wantsParams ? /** @type {() => Promise<TrafficParams>} */ (deps.loadTrafficParams)() : Promise.resolve(null),
+        deps.prepareView ? deps.prepareView() : Promise.resolve(),
+      ]);
+    } catch (err) {
+      if (run !== r) return;
+      run = null;
+      throw err;
+    }
+    if (run !== r) return;
+    const [loadedMap, bundle, rapier, params] = loaded;
+    try {
+      if ((loadedMap.kind === 'endless') !== endless) throw startError(new Error(`Map ${mapId}: kind ${loadedMap.kind} does not fit the map id`), 'map');
+      if (mapId === ENDLESS_TRAFFIC_MAP_ID && !loadedMap.traffic) throw startError(new Error(`Map ${mapId}: the window map has no traffic block`), 'map');
+      if (dev) deps.assertMap?.(loadedMap);
+      const map = scaleAgents(loadedMap, agentScale);
+      r.map = map;
+      r.bundle = bundle;
+      if (params && map.traffic) {
+        r.traffic = 'map';
+        r.trafficParams = params;
+      }
+      const controls = resolveControlPreset(options.controlPreset, bundle, tuning);
+      r.controlPreset = controls.preset;
+      const traffic = params ? { traffic: /** @type {const} */ ('map'), runSeed, params } : { traffic: /** @type {const} */ ('off'), runSeed };
+      const free = mode === 'free';
+      r.sim = deps.createSim(rapier, map, vehicle, {
+        ...traffic,
+        assists: controls.simAssists,
+        ...(free ? { route: /** @type {const} */ ('off') } : {}),
+        ...(dev ? { now: deps.now } : {}),
+      });
+      r.scorer = free ? deps.createScorer(bundle, map, vehicle, { endOnPedestrianHit: false }) : deps.createScorer(bundle, map, vehicle);
+      r.scorerState = r.scorer.initial;
+      r.replayBase = r.scorer.initial;
+      r.view = deps.createView(map, vehicle, { onContextLost: () => contextLost(r), onContextRestored: () => contextRestored(r) });
+      if (endless) {
+        r.streamer = createEndlessStreamer(map, { sim: r.sim, renderer: r.view.renderer });
+      }
+      r.input = deps.createInput({
+        legalClass: vehicle.legalClass,
+        surfaceGrip: map.environment.surfaceGrip,
+        target: deps.keyTarget,
+        ...(deps.visibility ? { visibility: deps.visibility } : {}),
+        combinedRearPerGrip: controls.inputOptions.combinedRearPerGrip,
+        onPause: () => {
+          if (run !== r) return;
+          if (r.status === 'running') api.pause();
+          else if (r.status === 'paused') api.resume();
+        },
+      });
+      r.loop = deps.createLoop({
+        step: () => loopStep(r),
+        render: (alpha) => loopRender(r, alpha),
+        requestFrame: deps.requestFrame,
+        cancelFrame: deps.cancelFrame,
+        now: deps.now,
+      });
+      // The first step happens before `ready`, so the HUD and the view start from a real frame.
+      const hold = options.holdAtStart === true;
+      r.input.setEnabled(!hold);
+      const goesOn = stepRun(r);
+      r.view.renderer.render(null, /** @type {Frame} */ (r.curr), 1);
+      r.status = 'ready';
+      publish(r, 'ready');
+      // A subscriber may already have started, ended or replaced the run.
+      if (run !== r || r.status !== 'ready') return;
+      if (!goesOn) {
+        finishRun(r, false);
+        return;
+      }
+      if (hold) return;
+      if (deps.visibility?.visibilityState === 'hidden') {
+        r.status = 'paused';
+        r.pauseCause = 'background';
+        publish(r, 'paused');
+        return;
+      }
+      r.status = 'running';
+      r.input.setDriving(true);
+      // Before the publish, so a subscriber that pauses at once stops it.
+      r.loop.start();
+      publish(r, 'running');
+    } catch (err) {
+      const badMap = err instanceof ContractError && !r.sim;
+      disposeRun(r);
+      if (run === r) run = null;
+      // Until the sim exists, a `ContractError` comes from checking the map (here in dev builds, in
+      // the sim always).
+      throw badMap ? startError(err, 'map') : err;
+    }
+  };
+
   const api = {
     /**
-     * Starts a run in the start options' control preset (`simple` by default; an unknown value
-     * is `simple` too) and run mode (`scored` by default; an unknown value is `scored` too). The session-level `traffic` and `seed` options win over the dev hash query.
+     * Starts a run (`startRun`).
      * @param {string} mapId Map id.
      * @param {string} vehicleId Vehicle id.
      * @param {SessionStartOptions} [options] Start options.
-     * @returns {Promise<void>} Resolves once running, or when a newer start or a quit supersedes it.
+     * @returns {Promise<void>} Resolves once running or held at `ready`, or when a newer start or a
+     *   quit supersedes it; rejects with a `StartError`.
      */
     async start(mapId, vehicleId, options = {}) {
-      teardown();
-      seq += 1;
-      const id = seq;
-      last = null;
-      if (typeof mapId !== 'string' || !ID_PATTERN.test(mapId)) throw new Error(`Invalid map id "${String(mapId)}"`);
-      const vehicle = deps.vehicles.find((v) => v.id === vehicleId);
-      if (!vehicle) throw new Error(`Unknown vehicle "${String(vehicleId)}"`);
-      checkRunOptions(options, 'Start option');
-      const query = dev && deps.devRunOptions ? checkRunOptions(deps.devRunOptions(), 'Dev hash query') : {};
-      // Both endless maps run free; the one without traffic also runs traffic off, whatever the
-      // options say.
-      const endless = isEndlessMapId(mapId);
-      const quiet = mapId === ENDLESS_MAP_ID;
-      const trafficOption = quiet ? 'off' : (options.traffic ?? query.traffic ?? 'map');
-      if (!quiet && (options.traffic ?? query.traffic) === 'map' && !deps.loadTrafficParams) throw new Error('Traffic was asked for, but the session has no loadTrafficParams');
-      const runSeed = options.seed ?? query.seed ?? randomSeed();
-      const agentScale = options.agentScale ?? query.agentScale ?? 1;
-      if (endless && !quiet && agentScale !== 1) throw new RangeError(`agentScale does not apply to map ${mapId}, got ${agentScale}`);
-      const tuning = tuningOf(vehicle.id);
-      /** @type {RunMode} */
-      const mode = endless || options.mode === 'free' ? 'free' : 'scored';
-      lastStart = { mapId, vehicleId, options };
-      /** @type {Run} */
-      const r = {
-        id,
-        status: 'loading',
-        map: null,
-        vehicle,
-        bundle: null,
-        sim: null,
-        scorer: null,
-        scorerState: null,
-        context: null,
-        view: null,
-        input: null,
-        loop: null,
-        streamer: null,
-        streamedThisFrame: false,
-        prev: null,
-        curr: null,
-        breaches: [],
-        breachEpisodes: new Set(),
-        notices: [],
-        traffic: 'off',
-        runSeed,
-        controlPreset: 'simple',
-        mode,
-        trafficParams: null,
-        frames: [],
-        replayBase: null,
-        checkpoint: null,
-        endPending: false,
-        publishNow: false,
-        lastHudMs: 0,
-      };
-      run = r;
-      wreckLog = dev ? createWreckLog(DT) : null;
-      /** @type {[GameMap, RulesBundle, unknown, TrafficParams | null, void]} */
-      let loaded;
-      const wantsParams = trafficOption === 'map' && deps.loadTrafficParams !== undefined;
       try {
-        loaded = await Promise.all([
-          deps.loadMap(mapId, { seed: runSeed }),
-          deps.loadRules(),
-          deps.loadRapier(),
-          wantsParams ? /** @type {() => Promise<TrafficParams>} */ (deps.loadTrafficParams)() : Promise.resolve(null),
-          deps.prepareView ? deps.prepareView() : Promise.resolve(),
-        ]);
+        await startRun(mapId, vehicleId, options);
       } catch (err) {
-        if (run !== r) return;
-        run = null;
-        throw err;
-      }
-      if (run !== r) return;
-      const [loadedMap, bundle, rapier, params] = loaded;
-      try {
-        if ((loadedMap.kind === 'endless') !== endless) throw new Error(`Map ${mapId}: kind ${loadedMap.kind} does not fit the map id`);
-        if (mapId === ENDLESS_TRAFFIC_MAP_ID && !loadedMap.traffic) throw new Error(`Map ${mapId}: the window map has no traffic block`);
-        if (dev) deps.assertMap?.(loadedMap);
-        const map = scaleAgents(loadedMap, agentScale);
-        r.map = map;
-        r.bundle = bundle;
-        if (params && map.traffic) {
-          r.traffic = 'map';
-          r.trafficParams = params;
-        }
-        const controls = resolveControlPreset(options.controlPreset, bundle, tuning);
-        r.controlPreset = controls.preset;
-        const traffic = params ? { traffic: /** @type {const} */ ('map'), runSeed, params } : { traffic: /** @type {const} */ ('off'), runSeed };
-        const free = mode === 'free';
-        r.sim = deps.createSim(rapier, map, vehicle, {
-          ...traffic,
-          assists: controls.simAssists,
-          ...(free ? { route: /** @type {const} */ ('off') } : {}),
-          ...(dev ? { now: deps.now } : {}),
-        });
-        r.scorer = free ? deps.createScorer(bundle, map, vehicle, { endOnPedestrianHit: false }) : deps.createScorer(bundle, map, vehicle);
-        r.scorerState = r.scorer.initial;
-        r.replayBase = r.scorer.initial;
-        r.view = deps.createView(map, vehicle);
-        if (endless) {
-          r.streamer = createEndlessStreamer(map, { sim: r.sim, renderer: r.view.renderer });
-        }
-        r.input = deps.createInput({
-          legalClass: vehicle.legalClass,
-          surfaceGrip: map.environment.surfaceGrip,
-          target: deps.keyTarget,
-          ...(deps.visibility ? { visibility: deps.visibility } : {}),
-          combinedRearPerGrip: controls.inputOptions.combinedRearPerGrip,
-          onPause: () => {
-            if (run !== r) return;
-            if (r.status === 'running') api.pause();
-            else if (r.status === 'paused') api.resume();
-          },
-        });
-        r.loop = deps.createLoop({
-          step: () => loopStep(r),
-          render: (alpha) => loopRender(r, alpha),
-          requestFrame: deps.requestFrame,
-          cancelFrame: deps.cancelFrame,
-          now: deps.now,
-        });
-        // The first step happens before `ready`, so the HUD and the view start from a real frame.
-        r.input.setEnabled(true);
-        const goesOn = stepRun(r);
-        r.view.renderer.render(null, /** @type {Frame} */ (r.curr), 1);
-        r.status = 'ready';
-        publish(r, 'ready');
-        if (!goesOn) {
-          finishRun(r, false);
-          return;
-        }
-        r.status = 'running';
-        r.input.setDriving(true);
-        publish(r, 'running');
-        r.loop.start();
-      } catch (err) {
-        disposeRun(r);
-        if (run === r) run = null;
-        throw err;
+        throw startError(err);
       }
     },
 
     pause() {
-      const r = run;
-      if (!r || r.status !== 'running') return;
-      r.loop?.stop();
-      r.input?.setDriving(false);
-      r.status = 'paused';
-      publish(r, 'paused');
+      pauseRun('player');
     },
 
     resume() {
       const r = run;
-      if (!r || r.status !== 'paused') return;
+      if (!r || (r.status !== 'paused' && r.status !== 'ready')) return;
+      if (r.status === 'ready') r.input?.setEnabled(true);
+      if (r.contextLost) {
+        r.status = 'paused';
+        r.pauseCause = 'graphics';
+        publish(r, 'paused');
+        return;
+      }
       r.status = 'running';
       r.input?.setDriving(true);
-      publish(r, 'running');
       r.loop?.start();
+      publish(r, 'running');
     },
 
-    restart() {
+    /**
+     * Starts the last run again, never held at the start.
+     * @returns {Promise<void>} As `start`; resolves at once when nothing was started before.
+     */
+    async restart() {
       if (!lastStart) return;
       const { mapId, vehicleId, options } = lastStart;
-      const before = last;
-      api.start(mapId, vehicleId, options).catch((err) => {
-        logError('Failed to restart the run', err);
-        endWithoutReport(before);
-      });
+      await api.start(mapId, vehicleId, { ...options, holdAtStart: false });
     },
 
     quit() {
@@ -771,9 +905,12 @@ export function createSession(deps) {
   if (deps.visibility) {
     const vis = deps.visibility;
     vis.addEventListener('visibilitychange', () => {
-      if (vis.visibilityState === 'hidden') api.pause();
+      if (vis.visibilityState === 'hidden') pauseRun('background');
     });
   }
+  deps.focusTarget?.addEventListener('blur', () => {
+    if (!deps.ownsBlur?.()) pauseRun('background');
+  });
 
   return api;
 }

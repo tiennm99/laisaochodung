@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import hudStates from '../../../tests/fixtures/hud-states.json';
-import { MAX_TOASTS, TOAST_MS, dismissToast, emptyToastStack, ingestBreaches, pruneToasts } from './toast-stack.js';
+import { MAX_TOASTS, TOAST_MS, dismissToast, emptyToastStack, followPause, ingestBreaches, newPlayClock, playTime, pruneToasts } from './toast-stack.js';
 
 /** @typedef {import('../../contracts/score.js').Breach} Breach */
 /** @type {Breach[]} */
@@ -63,5 +63,28 @@ describe('toast stack', () => {
   it('dismisses one toast', () => {
     const stack = ingestBreaches(emptyToastStack(), fixture.slice(1, 3), 0);
     expect(dismissToast(stack, 'speeding-0').items.map((t) => t.episodeId)).toEqual(['crosswalk-yield-0']);
+  });
+});
+
+describe('play clock', () => {
+  it('keeps the remaining life of a toast through a pause longer than that life', () => {
+    let clock = newPlayClock();
+    let stack = ingestBreaches(emptyToastStack(), [fixture[0]], playTime(clock, 1000));
+    // Shown for 2 s, then paused for 8 s: longer than a toast lives.
+    clock = followPause(clock, true, 3000);
+    stack = pruneToasts(stack, playTime(clock, 11_000));
+    expect(stack.items).toHaveLength(1);
+    clock = followPause(clock, false, 11_000);
+    expect(pruneToasts(stack, playTime(clock, 11_000 + TOAST_MS - 2000 - 1)).items).toHaveLength(1);
+    expect(pruneToasts(stack, playTime(clock, 11_000 + TOAST_MS - 2000)).items).toHaveLength(0);
+  });
+
+  it('adds up several pauses and ignores repeated states', () => {
+    let clock = followPause(newPlayClock(), true, 100);
+    expect(followPause(clock, true, 200)).toBe(clock);
+    clock = followPause(clock, false, 300);
+    expect(followPause(clock, false, 350)).toBe(clock);
+    clock = followPause(followPause(clock, true, 400), false, 1000);
+    expect(playTime(clock, 1100)).toBe(300);
   });
 });

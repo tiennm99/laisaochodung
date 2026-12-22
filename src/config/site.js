@@ -43,6 +43,12 @@ export const SITE = Object.freeze({
   },
 });
 
+/**
+ * Date (`YYYY-MM-DD`) the maintainer last checked that the decrees behind the fines are the ones in
+ * force. The disclaimer page shows it; change it only after a new check.
+ */
+export const LEGAL_CHECKED_ON = '2026-12-22';
+
 const EMAIL_PATTERN = /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/u;
 
 /**

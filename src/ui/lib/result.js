@@ -26,6 +26,27 @@ export function endReasonLabel(endedBy) {
 }
 
 /**
+ * Why a scored run ended on 0. Only a pedestrian hit ends a run as `crash`, and it sets the score
+ * to 0 whatever the listed deductions add up to; a free run has no score and does not end on it.
+ * @param {Pick<ScoreReport, 'endedBy'>} report Report.
+ * @param {import('../../contracts/hud.js').RunMode | undefined} mode Run mode; anything but `free`
+ *   reads as scored.
+ * @returns {string | null} Sentence, or null when the score is the sum of the deductions.
+ */
+export function zeroScoreReason(report, mode) {
+  return mode !== 'free' && report.endedBy === 'crash' ? 'Tông người đi bộ: lượt chơi kết thúc, điểm về 0.' : null;
+}
+
+/**
+ * Moves focus to a dialog's heading when it opens, so a screen reader announces it. A heading, not
+ * a button: a driving key still held must not trigger an action.
+ * @param {Pick<HTMLElement, 'focus'>} heading Heading with `tabindex="-1"`.
+ */
+export function focusHeading(heading) {
+  heading.focus({ preventScroll: true });
+}
+
+/**
  * Licence line, e.g. `12 → 10 điểm`.
  * @param {ScoreReport['licence']} licence Licence summary.
  * @returns {string} Label.

@@ -35,9 +35,11 @@
       </p>
       <h3 class="text-sm font-semibold" data-testid="breach-title">{breach.title.vi}</h3>
     </div>
+    <!-- The hit area is 44 px square from the card's corner, wider than the drawn button, and stays
+         inside the card so it adds no size and no scrolling. -->
     <button
       type="button"
-      class="rounded px-2 text-stone-600 hover:bg-stone-100 hover:text-stone-900"
+      class="relative rounded px-2 text-stone-600 before:absolute before:-right-2 before:-top-2 before:size-11 hover:bg-stone-100 hover:text-stone-900"
       aria-label="Đóng thông báo"
       onclick={ondismiss}>×</button
     >

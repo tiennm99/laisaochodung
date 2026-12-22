@@ -11,13 +11,17 @@ import {
   controlLayout,
   indicatorLamps,
   layoutActions,
+  needsRotation,
   newestToast,
   noticeItems,
   pedalControl,
   rpmFraction,
   showsReverseChip,
   sliderSteer,
+  speedState,
+  startErrorView,
   steeringTurnDeg,
+  timeLeftView,
 } from './hud-view.js';
 
 /** @typedef {import('../../contracts/hud.js').HudState} HudState */
@@ -181,5 +185,68 @@ describe('HUD view helpers', () => {
     // The last notice of one tick is the newest; a breach toast on the same tick wins.
     expect(newestToast(noticeItems([at(160), at(160)]), []).key).toBe('notice:160#1');
     expect(newestToast(noticeItems([at(160)]), [toast('a', 160)]).key).toBe('toast:a');
+  });
+});
+
+describe('rotate prompt', () => {
+  it('shows on an upright phone only, for both vehicle classes', () => {
+    for (const legalClass of /** @type {const} */ (['car', 'motorbike'])) {
+      expect(needsRotation(390, 844, legalClass)).toBe(true);
+      expect(needsRotation(844, 390, legalClass)).toBe(false);
+      expect(needsRotation(800, 1100, legalClass)).toBe(false);
+      // A landscape phone narrower than the controls still plays, with its outer controls cut.
+      expect(needsRotation(667, 375, legalClass)).toBe(false);
+    }
+  });
+
+  it('counts the HUD padding, so the bound is the window that fits every control', () => {
+    expect([needsRotation(771, 1100, 'car'), needsRotation(772, 1100, 'car')]).toEqual([true, false]);
+    expect([needsRotation(763, 1100, 'motorbike'), needsRotation(764, 1100, 'motorbike')]).toEqual([true, false]);
+  });
+
+  it('does not show before the window size is known', () => {
+    expect(needsRotation(0, 0, 'car')).toBe(false);
+  });
+});
+
+describe('over-limit state', () => {
+  it('starts 1 km/h over the limit as displayed', () => {
+    expect(speedState(60, 60)).toBe('normal');
+    expect(speedState(60.4, 60)).toBe('normal');
+    expect(speedState(60.6, 60)).toBe('over');
+    expect(speedState(61, 60)).toBe('over');
+    expect(speedState(-61, 60)).toBe('over');
+  });
+
+  it('is normal without a limit', () => {
+    expect(speedState(140, null)).toBe('normal');
+  });
+});
+
+describe('remaining time', () => {
+  it('is hidden without a limit', () => {
+    expect(timeLeftView(null)).toBeNull();
+    expect(timeLeftView(undefined)).toBeNull();
+  });
+
+  it('stands out in the last 30 seconds and reads 0:00 only at the end', () => {
+    expect(timeLeftView(95.2)).toEqual({ text: '1:36', urgent: false });
+    expect(timeLeftView(30.1)).toEqual({ text: '0:31', urgent: false });
+    expect(timeLeftView(30)).toEqual({ text: '0:30', urgent: true });
+    expect(timeLeftView(0.2)).toEqual({ text: '0:01', urgent: true });
+    expect(timeLeftView(0)).toEqual({ text: '0:00', urgent: true });
+  });
+});
+
+describe('start errors', () => {
+  it('maps each code to its message and action', () => {
+    expect(startErrorView({ code: 'webgl' })).toMatchObject({ message: expect.stringContaining('tăng tốc phần cứng'), action: 'retry' });
+    expect(startErrorView({ code: 'chunk' })).toEqual({ message: 'Trò chơi vừa được cập nhật hoặc mạng bị gián đoạn.', action: 'reload' });
+    expect(startErrorView({ code: 'map' })).toMatchObject({ message: expect.stringContaining('kết nối mạng'), action: 'retry' });
+    expect(startErrorView({ code: 'unknown' })).toMatchObject({ message: expect.stringContaining('Không khởi động được lượt chơi'), action: 'retry' });
+  });
+
+  it('treats anything without a known code as unknown', () => {
+    for (const err of [new Error('x'), { code: 'toString' }, null, undefined, 'x']) expect(startErrorView(err)).toBe(startErrorView({ code: 'unknown' }));
   });
 });

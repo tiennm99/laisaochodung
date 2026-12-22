@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { render } from 'svelte/server';
 import hudStates from '../../../tests/fixtures/hud-states.json';
 import BreachToast from '../hud/breach-toast.svelte';
+import BreachDetails from './breach-details.svelte';
 import ResultScreen from './result-screen.svelte';
 
 /** @typedef {import('../../contracts/score.js').Breach} Breach */
@@ -70,6 +71,44 @@ describe('breach toast', () => {
     expect(text).toContain('Không trừ điểm giấy phép lái xe');
     expect(body).not.toContain('data-testid="breach-suspension"');
     expect(body).not.toContain('data-testid="badge-');
+  });
+});
+
+describe('what went wrong and what to do', () => {
+  /** @type {Breach} */
+  const bare = { ...FULL, description: undefined, detail: undefined, advice: undefined };
+  /** @type {Breach} */
+  const taught = {
+    ...bare,
+    detail: { vi: 'Chạy 72 km/h ở đoạn giới hạn 50 km/h.' },
+    description: { vi: 'Mô tả quy tắc mẫu.' },
+    advice: { vi: 'Giảm tốc trước khi qua biển.' },
+  };
+
+  it('shows the measured detail, the rule and the advice in the full layout', () => {
+    const text = textOf(render(BreachDetails, { props: { breach: taught } }).body);
+    // Straight after the deduction, before the fine.
+    expect(text).toContain('−1 điểm Chạy 72 km/h ở đoạn giới hạn 50 km/h.');
+    expect(text.indexOf('Chạy 72 km/h')).toBeLessThan(text.indexOf('Phạt tiền'));
+    expect(text).toContain('Mô tả quy tắc mẫu.');
+    expect(text).toContain('Cách làm đúng: Giảm tốc trước khi qua biển.');
+  });
+
+  it('shows only the detail in a compact toast, scored or free', () => {
+    for (const scored of [true, false]) {
+      const text = textOf(render(BreachToast, { props: { breach: taught, scored, ondismiss: () => {} } }).body);
+      expect(text).toContain('Chạy 72 km/h ở đoạn giới hạn 50 km/h.');
+      expect(text).not.toContain('Mô tả quy tắc mẫu.');
+      expect(text).not.toContain('Cách làm đúng');
+    }
+  });
+
+  it('adds no line for a breach without them', () => {
+    for (const compact of [true, false]) {
+      const { body } = render(BreachDetails, { props: { breach: bare, compact } });
+      for (const id of ['breach-detail', 'breach-description', 'breach-advice']) expect(body).not.toContain(`data-testid="${id}"`);
+      expect(textOf(body)).toMatch(/^−1 điểm Phạt tiền/u);
+    }
   });
 });
 

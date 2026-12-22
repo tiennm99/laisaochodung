@@ -158,6 +158,30 @@ describe('createInput commands', () => {
     expect(key(target, 'keydown', 'Space').defaultPrevented).toBe(false);
   });
 
+  it('while paused, leaves Space, the arrows and the Page keys to the page, and keeps Esc, P, V and C', () => {
+    const { input, target } = setup();
+    input.setDriving(false);
+    for (const type of /** @type {const} */ (['keydown', 'keyup'])) {
+      for (const code of ['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown']) {
+        expect(key(target, type, code).defaultPrevented, `${type} ${code}`).toBe(false);
+      }
+      for (const code of ['Escape', 'KeyP', 'KeyV', 'KeyC']) expect(key(target, type, code).defaultPrevented, `${type} ${code}`).toBe(true);
+    }
+    input.setDriving(true);
+    expect(key(target, 'keydown', 'Space').defaultPrevented).toBe(true);
+    expect(key(target, 'keyup', 'Space').defaultPrevented).toBe(true);
+  });
+
+  it('a key let go while paused is not held in the resumed run, and one still down is', () => {
+    const { input, target } = setup();
+    key(target, 'keydown', 'KeyS');
+    key(target, 'keydown', 'Space');
+    input.setDriving(false);
+    key(target, 'keyup', 'Space');
+    input.setDriving(true);
+    expect(input.sample()).toMatchObject({ brakeFront: 1, handbrake: false });
+  });
+
   it('calls onPause on Escape and P, also while not driving', () => {
     const { input, target, pauses } = setup();
     key(target, 'keydown', 'Escape');

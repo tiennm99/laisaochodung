@@ -4,6 +4,7 @@
   import { readCameraMode, writeCameraMode } from '../lib/camera-mode-store.js';
   import { readControlPreset, writeControlPreset } from '../lib/control-preset-store.js';
   import { formatDistance } from '../lib/format.js';
+  import { chooseId, readLastChoice, writeLastChoice } from '../lib/last-choice-store.js';
   import { keyName } from '../lib/key-label.js';
   import { CAMERA_NAMES, PRESET_NAMES } from '../lib/hud-view.js';
   import { pageHref, playHref } from '../lib/route.js';
@@ -17,8 +18,9 @@
    */
   let { vehicles, maps, camera = null } = $props();
 
-  let vehicleId = $state(/** @type {string | null} */ (null));
-  let mapId = $state(/** @type {string | null} */ (null));
+  // What the player last chose, in this visit or an earlier one; `chooseId` drops an id no longer
+  // on offer.
+  let choice = $state(readLastChoice());
   let preset = $state(readControlPreset());
   /** Run mode; not stored, so every visit starts on Chấm điểm. */
   let mode = $state(/** @type {import('../../contracts/hud.js').RunMode} */ ('scored'));
@@ -62,8 +64,16 @@
     if (!writeControlPreset(id)) console.warn('The control preset could not be saved; it applies to this visit only');
   }
 
-  const chosenVehicle = $derived(vehicleId ?? vehicles[0]?.id ?? null);
-  const chosenMap = $derived(mapId ?? (maps.status === 'ready' ? (maps.entries[0]?.id ?? null) : null));
+  /** @param {{vehicleId?: string, mapId?: string}} picked Vehicle or map the player picked. */
+  function choose(picked) {
+    choice = { ...choice, ...picked };
+    if (!writeLastChoice(picked)) console.warn('The vehicle and map could not be saved; they apply to this visit only');
+  }
+
+  const chosenVehicle = $derived(chooseId(vehicles, [choice.vehicleId]));
+  const chosenMap = $derived(maps.status === 'ready' ? chooseId(maps.entries, [choice.mapId]) : null);
+  const vehicleName = $derived(vehicles.find((v) => v.id === chosenVehicle)?.name.vi ?? null);
+  const mapName = $derived(maps.status === 'ready' ? (maps.entries.find((m) => m.id === chosenMap)?.name.vi ?? null) : null);
   /** The endless map plays in Lái tự do only, so the mode picker shows that while it is chosen. */
   const freeOnly = $derived(maps.status === 'ready' && maps.entries.some((m) => m.id === chosenMap && m.kind === 'endless'));
   const runMode = $derived(freeOnly ? 'free' : mode);
@@ -98,12 +108,12 @@
               : 'border-stone-300 bg-white hover:border-police-300'}"
           >
             <input
-              class="accent-police-600"
+              class="scroll-my-28 accent-police-600"
               type="radio"
               name="vehicle"
               value={vehicle.id}
               checked={chosenVehicle === vehicle.id}
-              onchange={() => (vehicleId = vehicle.id)}
+              onchange={() => choose({ vehicleId: vehicle.id })}
               data-testid="vehicle-{vehicle.id}"
             />
             <span>{vehicle.name.vi}</span>
@@ -120,7 +130,7 @@
               : 'border-stone-300 bg-white hover:border-police-300'}"
           >
             <input
-              class="accent-police-600"
+              class="scroll-my-28 accent-police-600"
               type="radio"
               name="control-preset"
               value={option.id}
@@ -145,7 +155,7 @@
               : 'border-stone-300 bg-white hover:border-police-300'}"
           >
             <input
-              class="accent-police-600"
+              class="scroll-my-28 accent-police-600"
               type="radio"
               name="camera-mode"
               value={option.id}
@@ -180,12 +190,12 @@
                 : 'border-stone-300 bg-white hover:border-police-300'}"
             >
               <input
-                class="accent-police-600"
+                class="scroll-my-28 accent-police-600"
                 type="radio"
                 name="map"
                 value={entry.id}
                 checked={chosenMap === entry.id}
-                onchange={() => (mapId = entry.id)}
+                onchange={() => choose({ mapId: entry.id })}
                 data-testid="map-{entry.id}"
               />
               <span class="flex-1">{entry.name.vi}</span>
@@ -213,7 +223,7 @@
               : 'cursor-pointer border-stone-300 bg-white hover:border-police-300'}"
         >
           <input
-            class="accent-police-600"
+            class="scroll-my-28 accent-police-600"
             type="radio"
             name="run-mode"
             value={option.id}
@@ -234,20 +244,6 @@
     {/if}
   </section>
 
-  <div class="mt-6">
-    {#if startHref}
-      <a
-        class="inline-block rounded-lg bg-police-500 text-stone-900 hover:bg-police-400 px-6 py-3 text-lg font-semibold shadow-sm"
-        href={startHref}
-        data-testid="start-button">Bắt đầu</a
-      >
-    {:else}
-      <span class="inline-block cursor-not-allowed rounded-lg bg-stone-200 px-6 py-3 text-lg text-stone-600" aria-disabled="true">
-        Bắt đầu
-      </span>
-    {/if}
-  </div>
-
   <section class="mt-10">
     <h2 class="mb-3 text-xl font-semibold">Phím điều khiển</h2>
     <table class="w-full max-w-2xl text-sm" data-testid="key-help">
@@ -265,4 +261,27 @@
       </tbody>
     </table>
   </section>
+
+  <!-- Stays at the bottom of the window while the page scrolls, and rests under the page's end. The
+       radios carry a scroll margin, so moving to one never leaves it behind the bar. -->
+  <div
+    class="sticky bottom-0 -mx-6 -mb-8 mt-8 flex items-center justify-between gap-4 border-t border-stone-200 bg-white px-6 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 shadow-[0_-4px_12px_rgb(0_0_0/0.08)]"
+    data-testid="start-bar"
+  >
+    <p class="min-w-0" data-testid="start-choice">
+      <span class="block truncate font-semibold">{mapName ?? 'Chưa có bản đồ'}</span>
+      <span class="block truncate text-sm text-stone-600">{vehicleName}</span>
+    </p>
+    {#if startHref}
+      <a
+        class="shrink-0 rounded-lg bg-police-500 px-6 py-3 text-lg font-semibold text-stone-900 shadow-sm hover:bg-police-400"
+        href={startHref}
+        data-testid="start-button">Bắt đầu</a
+      >
+    {:else}
+      <span class="shrink-0 cursor-not-allowed rounded-lg bg-stone-200 px-6 py-3 text-lg text-stone-600" aria-disabled="true">
+        Bắt đầu
+      </span>
+    {/if}
+  </div>
 </PageShell>

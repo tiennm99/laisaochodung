@@ -46,9 +46,9 @@ const game = createSession({
   prepareView: async () => {
     createRenderer = await loadRenderer();
   },
-  createView: (map, vehicle) => {
+  createView: (map, vehicle, events) => {
     if (!createRenderer) throw new Error('The renderer is not loaded; prepareView must finish first');
-    const view = createCanvasView(canvasHost, createRenderer, map, vehicle);
+    const view = createCanvasView(canvasHost, createRenderer, map, vehicle, events);
     const serial = (viewSerial += 1);
     camera.attach(view.renderer);
     return {
@@ -66,6 +66,9 @@ const game = createSession({
   now: () => performance.now(),
   keyTarget: window,
   visibility: document,
+  focusTarget: window,
+  // Free-look locks the pointer; a blur while it does is the game's own unless the page really lost focus.
+  ownsBlur: () => document.pointerLockElement === canvasHost && document.hasFocus(),
   dev: import.meta.env.DEV,
   assertFrame,
   assertMap,

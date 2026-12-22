@@ -71,4 +71,32 @@ describe('stub GameApi', () => {
     await game.start('m', 'v');
     expect(seen.at(-1)?.mode).toBe('scored');
   });
+
+  it('holds at ready until resume, and never holds a restart', async () => {
+    vi.useFakeTimers();
+    const game = createStubGame(states, { stepMs: 100 });
+    /** @type {string[]} */
+    const seen = [];
+    game.subscribe((s) => seen.push(s.runStatus));
+    seen.length = 0;
+    await game.start('m', 'v', { holdAtStart: true });
+    vi.advanceTimersByTime(10_000);
+    game.pause();
+    expect(seen).toEqual(['ready']);
+    game.resume();
+    expect(seen).toEqual(['ready', 'running']);
+    vi.advanceTimersByTime(10_000);
+    expect(seen.at(-1)).toBe('finished');
+    seen.length = 0;
+    game.restart();
+    vi.advanceTimersByTime(100);
+    expect(seen).toEqual(['ready', 'running']);
+  });
+
+  it('refuses the first start with the code it is given, then starts', async () => {
+    vi.useFakeTimers();
+    const game = createStubGame(states, { failStart: 'map' });
+    await expect(game.start('m', 'v')).rejects.toMatchObject({ code: 'map' });
+    await expect(game.start('m', 'v')).resolves.toBeUndefined();
+  });
 });

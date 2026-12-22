@@ -5,8 +5,10 @@
  */
 
 import vehiclesJson from '../../../data/vehicles/vehicles.json';
+import { KEY_BINDINGS } from '../../contracts/controls.js';
 import { MAP_KINDS } from '../../contracts/map.js';
 import { isHttpsUrl } from '../../config/site.js';
+import { documentType, sourceLabel } from './format.js';
 
 /** @typedef {import('../../contracts/catalog.js').MapIndexEntry} MapIndexEntry */
 /** @typedef {import('../../contracts/catalog.js').Credit} Credit */
@@ -43,6 +45,25 @@ function isLocalText(v) {
   return isObject(v) && isText(v.vi);
 }
 
+/** Every control action; the key table has one row per action. */
+const CONTROL_ACTIONS = new Set(KEY_BINDINGS.map((b) => /** @type {string} */ (b.action)));
+
+/**
+ * @param {unknown} v Value.
+ * @returns {boolean} Lesson briefing: a goal, 1 to 4 rules, and known control actions if any.
+ */
+function isBriefing(v) {
+  return (
+    isObject(v) &&
+    isLocalText(v.goal) &&
+    Array.isArray(v.rules) &&
+    v.rules.length >= 1 &&
+    v.rules.length <= 4 &&
+    v.rules.every(isLocalText) &&
+    (v.actions === undefined || (Array.isArray(v.actions) && v.actions.every((a) => CONTROL_ACTIONS.has(a))))
+  );
+}
+
 /**
  * Validates `public/maps/index.json`.
  * @param {unknown} json Parsed JSON.
@@ -59,12 +80,42 @@ export function parseMapIndex(json) {
       !MAP_KINDS.includes(/** @type {string} */ (entry.kind)) ||
       typeof entry.lengthM !== 'number' ||
       !(entry.lengthM >= 0) ||
-      (entry.attribution !== undefined && !isText(entry.attribution))
+      (entry.attribution !== undefined && !isText(entry.attribution)) ||
+      (entry.timeLimitS !== undefined && !(Number.isFinite(entry.timeLimitS) && Number(entry.timeLimitS) > 0)) ||
+      (entry.briefing !== undefined && !isBriefing(entry.briefing))
     ) {
       throw new Error(`map index entry ${i} is malformed`);
     }
     return /** @type {MapIndexEntry} */ (/** @type {unknown} */ (entry));
   });
+}
+
+/** Order of the map kinds in the picker: lessons first, so a newcomer starts on the first one. */
+const KIND_ORDER = /** @type {const} */ (['tutorial', 'osm', 'endless']);
+
+/**
+ * Orders the maps for the picker: the tutorials by id, then the OSM maps, then the endless ones,
+ * each of the last two in its given order.
+ * @param {ReadonlyArray<MapIndexEntry>} entries Entries.
+ * @returns {MapIndexEntry[]} New ordered list.
+ */
+export function orderMaps(entries) {
+  return KIND_ORDER.flatMap((kind) => {
+    const group = entries.filter((e) => e.kind === kind);
+    return kind === 'tutorial' ? group.sort((a, b) => (a.id < b.id ? -1 : 1)) : group;
+  });
+}
+
+/**
+ * The lesson after a tutorial.
+ * @param {ReadonlyArray<MapIndexEntry>} entries Entries, in any order.
+ * @param {string | null} mapId Map being played.
+ * @returns {string | null} Id of the next tutorial; null after the last one and for any other map.
+ */
+export function nextTutorial(entries, mapId) {
+  const tutorials = orderMaps(entries).filter((e) => e.kind === 'tutorial');
+  const at = tutorials.findIndex((e) => e.id === mapId);
+  return at < 0 ? null : (tutorials[at + 1]?.id ?? null);
 }
 
 /**
@@ -116,7 +167,7 @@ export function parseVehicles(json) {
 export const VEHICLES = Object.freeze(parseVehicles(vehiclesJson));
 
 /**
- * Fetches and validates the built map index.
+ * Fetches and validates the built map index, in picker order.
  * @param {typeof fetch} [fetchFn] Fetch implementation.
  * @param {string} [url] Index URL.
  * @returns {Promise<MapIndexEntry[]>} Entries.
@@ -125,7 +176,7 @@ export const VEHICLES = Object.freeze(parseVehicles(vehiclesJson));
 export async function loadMapIndex(fetchFn = fetch, url = `${import.meta.env.BASE_URL}maps/index.json`) {
   const res = await fetchFn(url);
   if (!res.ok) throw new Error(`map index request failed: HTTP ${res.status}`);
-  return parseMapIndex(await res.json());
+  return orderMaps(parseMapIndex(await res.json()));
 }
 
 // Optional build outputs of other modules: a glob yields no entry until the file exists, so the
@@ -157,6 +208,18 @@ export function sourcesOf(bundle) {
     }
     return /** @type {Source} */ (/** @type {unknown} */ (s));
   });
+}
+
+/**
+ * The decrees among the legal sources, which set the fines; laws, circulars and the sign standard
+ * do not.
+ * @param {ReadonlyArray<Pick<Source, 'number'>>} sources Sources.
+ * @returns {string} Their names joined for running text, e.g. `Nghị định A và Nghị định B`; empty
+ *   without any.
+ */
+export function fineDecrees(sources) {
+  const names = sources.filter((s) => documentType(s.number) === 'Nghị định').map((s) => sourceLabel(s.number));
+  return names.length > 1 ? `${names.slice(0, -1).join(', ')} và ${names[names.length - 1]}` : (names[0] ?? '');
 }
 
 /**

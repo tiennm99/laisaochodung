@@ -34,6 +34,15 @@
   {#if scored}
     <p class="font-medium text-kepi-600" data-testid="breach-deduction">{formatDeduction(breach.deduction)}</p>
   {/if}
+  {#if breach.detail}
+    <p class="font-medium text-stone-900" data-testid="breach-detail">{breach.detail.vi}</p>
+  {/if}
+  {#if !compact && breach.description}
+    <p class="text-stone-700" data-testid="breach-description">{breach.description.vi}</p>
+  {/if}
+  {#if !compact && breach.advice}
+    <p class="text-stone-700" data-testid="breach-advice"><span class="font-semibold">Cách làm đúng:</span> {breach.advice.vi}</p>
+  {/if}
   {#if breach.scoreOnly || !clause}
     {#if !(compact && breach.note)}
       <p class="text-stone-700" data-testid="breach-score-only">

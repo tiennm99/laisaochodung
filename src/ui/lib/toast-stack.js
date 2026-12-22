@@ -2,7 +2,8 @@
  * Breach-toast stack as a pure reducer with injected time. HUD states may resend the same
  * breaches on every update, so each (episode, tier, clause) is shown once; an escalation of an open
  * episode, or a change of the clause it cites at the same tier, updates its toast in place and
- * restarts its timer.
+ * restarts its timer. Toasts age on a play clock that stands still while the run is paused, so a
+ * paused player can read them in peace.
  */
 
 /** @typedef {import('../../contracts/score.js').Breach} Breach */
@@ -16,7 +17,7 @@ export const TOAST_MS = 6000;
  * @typedef {object} Toast
  * @property {string} episodeId Episode id; the toast key.
  * @property {Breach} breach Latest (worst) breach of the episode.
- * @property {number} shownAt Time the toast was opened or last escalated, in ms.
+ * @property {number} shownAt Play time the toast was opened or last escalated, in ms.
  */
 
 /**
@@ -38,7 +39,7 @@ export function emptyToastStack() {
  * Adds breaches not shown before.
  * @param {ToastStack} stack Current stack.
  * @param {Breach[]} breaches Breaches from the HUD state, newest last.
- * @param {number} now Current time in ms.
+ * @param {number} now Play time in ms (`playTime`).
  * @returns {ToastStack} Next stack (the input is not modified).
  */
 export function ingestBreaches(stack, breaches, now) {
@@ -62,7 +63,7 @@ export function ingestBreaches(stack, breaches, now) {
 /**
  * Drops toasts older than `TOAST_MS`.
  * @param {ToastStack} stack Current stack.
- * @param {number} now Current time in ms.
+ * @param {number} now Play time in ms (`playTime`).
  * @returns {ToastStack} Next stack; the same object when nothing expired.
  */
 export function pruneToasts(stack, now) {
@@ -78,4 +79,42 @@ export function pruneToasts(stack, now) {
  */
 export function dismissToast(stack, episodeId) {
   return { items: stack.items.filter((t) => t.episodeId !== episodeId), seen: stack.seen };
+}
+
+/**
+ * A clock that stops while the run is paused.
+ * @typedef {object} PlayClock
+ * @property {number} pausedMs Time spent in finished pauses, in ms.
+ * @property {number | null} pausedAt Start of the current pause, or null while the run is not paused.
+ */
+
+/**
+ * A play clock that is not paused.
+ * @returns {PlayClock} Clock.
+ */
+export function newPlayClock() {
+  return { pausedMs: 0, pausedAt: null };
+}
+
+/**
+ * Stops the clock at the start of a pause and starts it again at the end.
+ * @param {PlayClock} clock Current clock.
+ * @param {boolean} paused The run is paused.
+ * @param {number} now Wall time in ms.
+ * @returns {PlayClock} Next clock; the same object when the pause state did not change.
+ */
+export function followPause(clock, paused, now) {
+  if (paused === (clock.pausedAt !== null)) return clock;
+  if (clock.pausedAt === null) return { pausedMs: clock.pausedMs, pausedAt: now };
+  return { pausedMs: clock.pausedMs + now - clock.pausedAt, pausedAt: null };
+}
+
+/**
+ * Play time: wall time less every pause so far.
+ * @param {PlayClock} clock Clock.
+ * @param {number} now Wall time in ms.
+ * @returns {number} Play time in ms.
+ */
+export function playTime(clock, now) {
+  return (clock.pausedAt ?? now) - clock.pausedMs;
 }

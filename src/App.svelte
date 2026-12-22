@@ -7,7 +7,8 @@
   import DonatePage from './ui/pages/donate-page.svelte';
   import CreditsPage from './ui/pages/credits-page.svelte';
   import NotFoundPage from './ui/pages/not-found-page.svelte';
-  import { VEHICLES, loadMapIndex } from './ui/lib/catalog.js';
+  import { VEHICLES, loadMapIndex, nextTutorial } from './ui/lib/catalog.js';
+  import { writeLastChoice } from './ui/lib/last-choice-store.js';
   import { parseHash } from './ui/lib/route.js';
 
   /**
@@ -29,6 +30,15 @@
   const mapEntry = $derived(
     maps.status === 'ready' ? (maps.entries.find((m) => m.id === route.mapId) ?? null) : null,
   );
+
+  const nextMapId = $derived(maps.status === 'ready' ? nextTutorial(maps.entries, route.mapId) : null);
+
+  // A run's vehicle and map are the home page's choice on return, however the run was opened.
+  $effect(() => {
+    const { vehicleId } = route;
+    if (!mapEntry || !vehicleId || !VEHICLES.some((v) => v.id === vehicleId)) return;
+    if (!writeLastChoice({ vehicleId, mapId: mapEntry.id })) console.warn('The vehicle and map could not be saved; they apply to this visit only');
+  });
 
   onMount(() => {
     const onHash = () => {
@@ -55,9 +65,14 @@
 
 {#if route.name === 'home'}
   <HomePage vehicles={VEHICLES} {maps} {camera} />
+{:else if route.name === 'play' && maps.status === 'loading'}
+  <!-- The run waits for the index: its entry says whether the lesson opens on a briefing. -->
+  <div class="flex h-screen w-screen items-center justify-center bg-stone-100" data-testid="play-loading">
+    <span class="rounded-lg bg-white/90 px-4 py-2 text-stone-800 shadow">Đang tải bản đồ…</span>
+  </div>
 {:else if route.name === 'play'}
   {#key `${route.mapId}|${route.vehicleId}|${route.mode}`}
-    <PlayPage {game} {canvas} {camera} mapId={route.mapId} vehicleId={route.vehicleId} mode={route.mode} vehicles={VEHICLES} {mapEntry} />
+    <PlayPage {game} {canvas} {camera} mapId={route.mapId} vehicleId={route.vehicleId} mode={route.mode} vehicles={VEHICLES} {mapEntry} {nextMapId} />
   {/key}
 {:else if route.name === 'disclaimer'}
   <DisclaimerPage />

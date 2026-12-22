@@ -11,7 +11,7 @@ import { buildFrames } from '../testing/index.js';
 import { parseDevRunQuery } from './browser.js';
 import { createInput } from './input.js';
 import { createLoop } from './loop.js';
-import { REPLAY_CHECKPOINT_S, createSession } from './session.js';
+import { REPLAY_CHECKPOINT_S, createSession, startError } from './session.js';
 import { lawfulParams } from '../world/traffic/lawful-params.js';
 import { pointAtDistance, projectOntoPolyline } from '../geometry/index.js';
 import { createDriver } from '../../tests/scenarios/physics/driver.js';
@@ -124,7 +124,7 @@ function replaySim(frames) {
 /**
  * Session with stub collaborators; overrides replace any of them.
  * @param {Partial<import('./session.js').SessionDeps>} [over] Overrides.
- * @returns {{game: ReturnType<typeof createSession>, frames: ReturnType<typeof fakeFrames>, states: HudState[], keys: EventTarget, renders: number[], visibility: EventTarget & {visibilityState: string}, errors: unknown[]}} Harness.
+ * @returns {{game: ReturnType<typeof createSession>, frames: ReturnType<typeof fakeFrames>, states: HudState[], keys: EventTarget, renders: number[], visibility: EventTarget & {visibilityState: string}, focus: EventTarget, view: {events: import('./session.js').ViewEvents | null}, errors: unknown[]}} Harness.
  */
 function harness(over = {}) {
   const frames = fakeFrames();
@@ -136,6 +136,9 @@ function harness(over = {}) {
   const errors = [];
   const keys = new EventTarget();
   const visibility = Object.assign(new EventTarget(), { visibilityState: 'visible' });
+  const focus = new EventTarget();
+  /** @type {{events: import('./session.js').ViewEvents | null}} */
+  const view = { events: null };
   const kinematic = buildFrames({ map: MAP, vehicle: CAR, laneId: 'rw-e', startS: 5, durationS: 1, speed: 10 });
   const game = createSession({
     vehicles: VEHICLES,
@@ -144,7 +147,10 @@ function harness(over = {}) {
     loadRapier: async () => RAPIER,
     createSim: () => replaySim(kinematic),
     createScorer,
-    createView: () => ({ renderer: { render: (_p, f) => renders.push(f.tick), resize() {}, dispose() {} }, dispose() {} }),
+    createView: (_map, _vehicle, events) => {
+      view.events = events;
+      return { renderer: { render: (_p, f) => renders.push(f.tick), resize() {}, dispose() {} }, dispose() {} };
+    },
     createInput,
     createLoop,
     requestFrame: frames.requestFrame,
@@ -152,11 +158,12 @@ function harness(over = {}) {
     now: frames.now,
     keyTarget: keys,
     visibility,
+    focusTarget: focus,
     logError: (_m, err) => errors.push(err),
     ...over,
   });
   game.subscribe((s) => states.push(s));
-  return { game, frames, states, keys, renders, visibility, errors };
+  return { game, frames, states, keys, renders, visibility, focus, view, errors };
 }
 
 /**
@@ -265,6 +272,255 @@ describe('session', () => {
     // The running episode count matches the toasts' distinct episodes.
     expect(withToast?.breachCount).toBe(new Set(withToast?.toasts.map((b) => b.episodeId)).size);
     h.game.quit();
+  });
+});
+
+describe('session held at the start', () => {
+  /** @returns {Event} An Esc key-down. */
+  const esc = () => Object.assign(new Event('keydown', { cancelable: true }), { code: 'Escape', repeat: false });
+
+  it('stops at ready with the first frame drawn, and never steps until resume', async () => {
+    const h = harness();
+    await h.game.start('map-minimal', 'car-sedan', { holdAtStart: true });
+    expect(h.states.map((s) => s.runStatus)).toEqual(['ready']);
+    expect(h.renders).toEqual([0]);
+    for (let i = 0; i < 30; i += 1) h.frames.tick(1000 / 60);
+    expect(h.game.debugInfo()).toMatchObject({ status: 'ready', tick: 0 });
+    expect(h.renders).toEqual([0]);
+
+    h.game.resume();
+    expect(h.states.at(-1)?.runStatus).toBe('running');
+    for (let i = 0; i < 10; i += 1) h.frames.tick(1000 / 60);
+    expect(h.game.debugInfo().tick).toBeGreaterThan(5);
+    h.keys.dispatchEvent(esc());
+    expect(h.states.at(-1)?.runStatus).toBe('paused');
+  });
+
+  it('ignores pause, Esc, blur and a hidden page, and leaves the keys to the page', async () => {
+    const h = harness();
+    await h.game.start('map-minimal', 'car-sedan', { holdAtStart: true });
+    h.game.pause();
+    const key = esc();
+    h.keys.dispatchEvent(key);
+    const space = Object.assign(new Event('keydown', { cancelable: true }), { code: 'Space', repeat: false });
+    h.keys.dispatchEvent(space);
+    h.focus.dispatchEvent(new Event('blur'));
+    h.visibility.visibilityState = 'hidden';
+    h.visibility.dispatchEvent(new Event('visibilitychange'));
+    expect(h.states.map((s) => s.runStatus)).toEqual(['ready']);
+    expect(key.defaultPrevented).toBe(false);
+    expect(space.defaultPrevented).toBe(false);
+  });
+
+  it('drives after resume: keys reach the run', async () => {
+    const h = harness({ createSim });
+    await h.game.start('map-minimal', 'car-sedan', { holdAtStart: true });
+    h.game.resume();
+    h.keys.dispatchEvent(Object.assign(new Event('keydown', { cancelable: true }), { code: 'KeyW', repeat: false }));
+    for (let i = 0; i < 60; i += 1) h.frames.tick(1000 / 60);
+    expect(h.states.at(-1)?.controls.throttle).toBe(1);
+    expect(h.states.at(-1)?.speedKmh).toBeGreaterThan(1);
+    h.game.quit();
+  });
+
+  it('can be quit before it starts', async () => {
+    const h = harness();
+    await h.game.start('map-minimal', 'car-sedan', { holdAtStart: true });
+    h.game.quit();
+    expect(h.states.at(-1)?.report?.endedBy).toBe('quit');
+  });
+
+  it('restart after a held start runs at once', async () => {
+    const h = harness();
+    await h.game.start('map-minimal', 'car-sedan', { holdAtStart: true });
+    h.game.restart();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(h.states.map((s) => s.runStatus)).toEqual(['ready', 'ready', 'running']);
+  });
+});
+
+describe('session restart', () => {
+  it('rejects with the start error when the map does not load, publishes nothing, and can be started again', async () => {
+    let online = true;
+    const h = harness({ loadMap: async () => (online ? structuredClone(MAP) : Promise.reject(startError(new Error('offline'), 'map'))) });
+    await h.game.start('map-minimal', 'car-sedan');
+    h.game.quit();
+    const published = h.states.length;
+    online = false;
+    await expect(h.game.restart()).rejects.toMatchObject({ code: 'map' });
+    expect(h.states).toHaveLength(published);
+    expect(h.game.debugInfo().status).toBeNull();
+    online = true;
+    await h.game.restart();
+    expect(h.states.at(-1)?.runStatus).toBe('running');
+    h.game.quit();
+  });
+
+  it('never runs when it is quit while loading after a finished run', async () => {
+    const h = harness();
+    await h.game.start('map-minimal', 'car-sedan');
+    h.game.quit();
+    const published = h.states.length;
+    const restarted = h.game.restart();
+    h.game.quit();
+    await restarted;
+    expect(h.states).toHaveLength(published);
+    expect(h.game.debugInfo().status).toBeNull();
+  });
+});
+
+describe('session pauses', () => {
+  it('says the player paused', async () => {
+    const h = harness();
+    await h.game.start('map-minimal', 'car-sedan');
+    h.game.pause();
+    expect(h.states.at(-1)).toMatchObject({ runStatus: 'paused', pauseCause: 'player' });
+    h.game.resume();
+    expect(h.states.at(-1)).not.toHaveProperty('pauseCause');
+  });
+
+  it('starts paused when the page is hidden at the end of the start', async () => {
+    const h = harness();
+    h.visibility.visibilityState = 'hidden';
+    await h.game.start('map-minimal', 'car-sedan');
+    expect(h.states.map((s) => s.runStatus)).toEqual(['ready', 'paused']);
+    expect(h.states.at(-1)?.pauseCause).toBe('background');
+    for (let i = 0; i < 10; i += 1) h.frames.tick(1000 / 60);
+    expect(h.game.debugInfo().tick).toBe(0);
+    h.visibility.visibilityState = 'visible';
+    h.game.resume();
+    for (let i = 0; i < 10; i += 1) h.frames.tick(1000 / 60);
+    expect(h.game.debugInfo().tick).toBeGreaterThan(5);
+  });
+
+  it('pauses a running run on blur, and ignores blur when paused or finished', async () => {
+    const h = harness();
+    await h.game.start('map-minimal', 'car-sedan');
+    h.focus.dispatchEvent(new Event('blur'));
+    expect(h.states.at(-1)).toMatchObject({ runStatus: 'paused', pauseCause: 'background' });
+    h.game.resume();
+    h.game.pause();
+    const paused = h.states.length;
+    h.focus.dispatchEvent(new Event('blur'));
+    expect(h.states).toHaveLength(paused);
+    expect(h.states.at(-1)?.pauseCause).toBe('player');
+    h.game.quit();
+    const finished = h.states.length;
+    h.focus.dispatchEvent(new Event('blur'));
+    expect(h.states).toHaveLength(finished);
+  });
+
+  it('keeps running through a blur the game caused itself', async () => {
+    let own = true;
+    const h = harness({ ownsBlur: () => own });
+    await h.game.start('map-minimal', 'car-sedan');
+    h.focus.dispatchEvent(new Event('blur'));
+    expect(h.game.debugInfo().status).toBe('running');
+    own = false;
+    h.focus.dispatchEvent(new Event('blur'));
+    expect(h.game.debugInfo().status).toBe('paused');
+  });
+
+  it('pauses on a lost graphics context, and redraws once when it comes back', async () => {
+    const h = harness();
+    await h.game.start('map-minimal', 'car-sedan');
+    for (let i = 0; i < 5; i += 1) h.frames.tick(1000 / 60);
+    h.view.events?.onContextLost();
+    expect(h.states.at(-1)).toMatchObject({ runStatus: 'paused', pauseCause: 'graphics' });
+    const { tick } = h.game.debugInfo();
+    const drawn = h.renders.length;
+    h.game.resume(); // still blind: stays paused
+    for (let i = 0; i < 5; i += 1) h.frames.tick(1000 / 60);
+    expect(h.states.at(-1)).toMatchObject({ runStatus: 'paused', pauseCause: 'graphics' });
+    expect(h.renders).toHaveLength(drawn);
+    h.view.events?.onContextRestored();
+    expect(h.renders.slice(drawn)).toEqual([tick]);
+    expect(h.game.debugInfo().status).toBe('paused');
+    h.game.resume();
+    expect(h.states.at(-1)?.runStatus).toBe('running');
+    expect(h.errors).toEqual([]);
+  });
+
+  it('says why the picture is gone when the context is lost while already paused', async () => {
+    const h = harness();
+    await h.game.start('map-minimal', 'car-sedan');
+    h.game.pause();
+    h.view.events?.onContextLost();
+    expect(h.states.at(-1)).toMatchObject({ runStatus: 'paused', pauseCause: 'graphics' });
+  });
+
+  it('redraws behind the result, and ignores the context of an earlier run', async () => {
+    const h = harness();
+    await h.game.start('map-minimal', 'car-sedan');
+    const old = h.view.events;
+    h.game.quit();
+    const drawn = h.renders.length;
+    old?.onContextLost();
+    old?.onContextRestored();
+    expect(h.renders).toHaveLength(drawn + 1);
+    expect(h.game.debugInfo().status).toBe('finished');
+    await h.game.start('map-minimal', 'car-sedan');
+    old?.onContextLost();
+    expect(h.game.debugInfo().status).toBe('running');
+  });
+
+  it('lets a subscriber pause the moment the run starts', async () => {
+    const h = harness();
+    h.game.subscribe((s) => {
+      if (s.runStatus === 'running') h.game.pause();
+    });
+    await h.game.start('map-minimal', 'car-sedan');
+    for (let i = 0; i < 5; i += 1) h.frames.tick(1000 / 60);
+    expect(h.game.debugInfo()).toMatchObject({ status: 'paused', tick: 0 });
+  });
+});
+
+describe('session time left', () => {
+  it('counts down in a scored run, and is null in a free run', async () => {
+    const h = harness();
+    await h.game.start('map-minimal', 'car-sedan');
+    runUntil(h.frames, () => h.states.at(-1)?.runStatus === 'finished');
+    const left = h.states.map((s) => /** @type {number} */ (s.timeLeftS));
+    expect(left[0]).toBeCloseTo(MAP.route.timeLimitS, 1);
+    expect(left.at(-1)).toBeCloseTo(MAP.route.timeLimitS - 59 / 60, 1);
+    expect(left.every((v, i) => i === 0 || v <= left[i - 1])).toBe(true);
+    await h.game.start('map-minimal', 'car-sedan', { mode: 'free' });
+    expect(h.states.at(-1)?.timeLeftS).toBeNull();
+    h.game.quit();
+  });
+
+  it('never goes below zero', async () => {
+    const short = structuredClone(MAP);
+    short.route.timeLimitS = 0.2;
+    const h = harness({ loadMap: async () => short });
+    await h.game.start('map-minimal', 'car-sedan');
+    runUntil(h.frames, () => h.states.at(-1)?.runStatus === 'finished');
+    expect(h.states.at(-1)?.timeLeftS).toBe(0);
+  });
+});
+
+describe('session start errors', () => {
+  it('keeps the code a loader set, and calls anything else unknown', async () => {
+    const chunk = harness({ loadRules: async () => Promise.reject(startError(new TypeError('no chunk'), 'chunk')) });
+    await expect(chunk.game.start('map-minimal', 'car-sedan')).rejects.toMatchObject({ name: 'TypeError', message: 'no chunk', code: 'chunk' });
+    const wasm = harness({ loadRapier: async () => Promise.reject(new Error('out of memory')) });
+    await expect(wasm.game.start('map-minimal', 'car-sedan')).rejects.toMatchObject({ code: 'unknown' });
+    await expect(wasm.game.start('../secret', 'car-sedan')).rejects.toMatchObject({ code: 'unknown' });
+  });
+
+  it('calls a malformed map a map error', async () => {
+    const malformed = /** @type {GameMap} */ ({ ...structuredClone(MAP), route: null });
+    const h = harness({ loadMap: async () => malformed, createSim });
+    await expect(h.game.start('map-minimal', 'car-sedan')).rejects.toMatchObject({ code: 'map' });
+    const endless = harness({ loadMap: async () => ({ ...structuredClone(MAP), kind: 'endless' }) });
+    await expect(endless.game.start('map-minimal', 'car-sedan')).rejects.toMatchObject({ code: 'map' });
+  });
+
+  it('wraps a value that is not an error, and marks a DOMException', () => {
+    expect(startError('boom')).toMatchObject({ message: 'boom', code: 'unknown' });
+    const abort = new DOMException('stopped', 'AbortError');
+    expect(startError(abort, 'map')).toBe(abort);
+    expect(startError(abort).code).toBe('map');
   });
 });
 

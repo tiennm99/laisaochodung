@@ -1,16 +1,18 @@
 /**
  * Browser collaborators of the session: map and rules loaders, Rapier start-up and the WebGL view.
- * Everything that touches `fetch`, the DOM or WebGL lives here, so `session.js` stays testable.
+ * Everything that touches `fetch`, the DOM or WebGL lives here, so `session.js` stays testable. Each
+ * failure is marked with its `StartError` code here, where its cause is known.
  */
 
 import { ENDLESS_MAP_ID, ENDLESS_TRAFFIC_MAP_ID } from '../world/endless/index.js';
 import { loadEndlessMap } from './endless.js';
-import { ID_PATTERN, checkRunOptions } from './session.js';
+import { ID_PATTERN, checkRunOptions, startError } from './session.js';
 
 /** @typedef {import('../contracts/map.js').GameMap} GameMap */
 /** @typedef {import('../contracts/rule.js').RulesBundle} RulesBundle */
 /** @typedef {import('../contracts/vehicle.js').VehicleInfo} VehicleInfo */
 /** @typedef {import('./session.js').View} View */
+/** @typedef {import('./session.js').ViewEvents} ViewEvents */
 /** @typedef {import('./session.js').RunOptions} RunOptions */
 /** @typedef {import('../contracts/traffic.js').TrafficParams} TrafficParams */
 
@@ -22,9 +24,24 @@ import { ID_PATTERN, checkRunOptions } from './session.js';
  * @param {string} mapId Map id.
  * @param {{fetchFn?: typeof fetch, baseUrl?: string, seed?: number}} [options] Fetch, base URL and
  *   the endless map's seed (0 by default).
- * @returns {Promise<GameMap>} Parsed map; the sim validates it with `assertMap`.
+ * @returns {Promise<GameMap>} Parsed map; the sim validates it with `assertMap`. Rejects with a
+ *   `StartError`: `map`, or `chunk` when the traffic parameters did not load.
  */
 export async function loadMap(mapId, { fetchFn = fetch, baseUrl = import.meta.env.BASE_URL, seed = 0 } = {}) {
+  try {
+    return await fetchMap(mapId, { fetchFn, baseUrl, seed });
+  } catch (err) {
+    throw startError(err, 'map');
+  }
+}
+
+/**
+ * `loadMap` without the error code.
+ * @param {string} mapId Map id.
+ * @param {{fetchFn: typeof fetch, baseUrl: string, seed: number}} options Fetch, base URL and seed.
+ * @returns {Promise<GameMap>} Parsed map.
+ */
+async function fetchMap(mapId, { fetchFn, baseUrl, seed }) {
   if (!ID_PATTERN.test(mapId)) throw new Error(`Invalid map id "${mapId}"`);
   if (mapId === ENDLESS_MAP_ID) return loadEndlessMap(seed, { fetchFn, baseUrl });
   if (mapId === ENDLESS_TRAFFIC_MAP_ID) return loadEndlessMap(seed, { fetchFn, baseUrl, traffic: await loadTrafficParams() });
@@ -50,7 +67,7 @@ export function loadRules() {
     (m) => /** @type {RulesBundle} */ (/** @type {unknown} */ (m.default)),
     (err) => {
       rulesPromise = null;
-      throw err;
+      throw startError(err, 'chunk');
     },
   );
   return rulesPromise;
@@ -68,7 +85,7 @@ export function loadTrafficParams() {
     (m) => /** @type {TrafficParams} */ (/** @type {unknown} */ (m.default)),
     (err) => {
       trafficParamsPromise = null;
-      throw err;
+      throw startError(err, 'chunk');
     },
   );
   return trafficParamsPromise;
@@ -110,21 +127,26 @@ export function parseDevRunQuery(hash) {
 let rapierPromise = null;
 
 /**
- * Loads and initialises Rapier (its WASM is inlined in the compat build), once.
+ * Loads and initialises Rapier (its WASM is inlined in the compat build), once. A failed download or
+ * a failed WASM start is forgotten, so the next call tries again.
  * @returns {Promise<unknown>} Initialised module.
  */
 export function loadRapier() {
-  rapierPromise ??= import('@dimforge/rapier3d-compat').then(
-    async (m) => {
-      const RAPIER = m.default;
-      await RAPIER.init();
-      return RAPIER;
-    },
-    (err) => {
+  rapierPromise ??= import('@dimforge/rapier3d-compat')
+    .then(
+      async (m) => {
+        const RAPIER = m.default;
+        await RAPIER.init();
+        return RAPIER;
+      },
+      (err) => {
+        throw startError(err, 'chunk');
+      },
+    )
+    .catch((err) => {
       rapierPromise = null;
       throw err;
-    },
-  );
+    });
   return rapierPromise;
 }
 
@@ -141,7 +163,7 @@ export function loadRenderer() {
     (m) => m.createRenderer,
     (err) => {
       rendererPromise = null;
-      throw err;
+      throw startError(err, 'chunk');
     },
   );
   return rendererPromise;
@@ -149,14 +171,18 @@ export function loadRenderer() {
 
 /**
  * Creates a fresh canvas inside `host` with a renderer that follows the host's size. A new
- * canvas per run keeps WebGL state from leaking between maps; the old context is released.
+ * canvas per run keeps WebGL state from leaking between maps; the old context is released. A context
+ * the browser takes away and gives back during the run is reported through `events`; the release on
+ * dispose is not.
  * @param {HTMLElement} host Element the canvas fills.
  * @param {import('../contracts/modules.js').CreateRenderer} createRenderer Renderer factory.
  * @param {GameMap} map Map.
  * @param {VehicleInfo} vehicle Vehicle.
+ * @param {Partial<ViewEvents>} [events] Context loss and return.
  * @returns {View} View.
+ * @throws {import('../contracts/hud.js').StartError} `webgl` when the browser gives no context.
  */
-export function createCanvasView(host, createRenderer, map, vehicle) {
+export function createCanvasView(host, createRenderer, map, vehicle, events = {}) {
   const canvas = document.createElement('canvas');
   canvas.className = 'block h-full w-full';
   canvas.dataset.testid = 'game-canvas';
@@ -166,9 +192,22 @@ export function createCanvasView(host, createRenderer, map, vehicle) {
   try {
     renderer = createRenderer(canvas, map, vehicle);
   } catch (err) {
+    // A canvas keeps the context it was given, so asking again tells a missing context from a renderer
+    // that failed with one.
+    const gl = canvas.getContext('webgl2');
+    gl?.getExtension('WEBGL_lose_context')?.loseContext();
     canvas.remove();
-    throw err;
+    throw startError(err, gl ? 'unknown' : 'webgl');
   }
+  // Added after the renderer's own listeners, so three.js has rebuilt its state before the redraw.
+  /** @param {Event} ev Loss event; without `preventDefault` the browser never restores the context. */
+  const onLost = (ev) => {
+    ev.preventDefault();
+    events.onContextLost?.();
+  };
+  const onRestored = () => events.onContextRestored?.();
+  canvas.addEventListener('webglcontextlost', onLost);
+  canvas.addEventListener('webglcontextrestored', onRestored);
   const fit = () => renderer.resize(canvas.clientWidth || host.clientWidth || 1, canvas.clientHeight || host.clientHeight || 1);
   fit();
   const observer = new ResizeObserver(fit);
@@ -177,6 +216,8 @@ export function createCanvasView(host, createRenderer, map, vehicle) {
     renderer,
     dispose() {
       observer.disconnect();
+      canvas.removeEventListener('webglcontextlost', onLost);
+      canvas.removeEventListener('webglcontextrestored', onRestored);
       try {
         renderer.dispose();
       } finally {

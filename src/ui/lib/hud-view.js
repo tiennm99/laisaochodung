@@ -3,6 +3,8 @@
  */
 
 import { KEY_BINDINGS } from '../../contracts/controls.js';
+import { START_ERROR_CODES } from '../../contracts/hud.js';
+import { formatClock } from './format.js';
 
 /** @typedef {import('../../contracts/telemetry.js').Indicators} Indicators */
 /** @typedef {import('../../contracts/controls.js').ControlAction} ControlAction */
@@ -366,4 +368,81 @@ export function newestToast(notices, toasts) {
     }
   }
   return { key, more: Math.max(0, notices.length + toasts.length - 1) };
+}
+
+/**
+ * Widest extent of the row of bottom controls from the centre of the steering, in CSS px, by side
+ * and vehicle. The HUD places the row with these bounds (see `place` in `hud.svelte`), and their
+ * sum is the narrowest HUD box that shows every control.
+ */
+export const HUD_ROW_PX = Object.freeze({
+  car: Object.freeze({ left: 340, right: 408 }),
+  motorbike: Object.freeze({ left: 356, right: 384 }),
+});
+/** Least padding between the screen edge and the HUD box on each side, in CSS px. */
+const HUD_PADDING_PX = 12;
+
+/**
+ * Whether the player should turn the phone: the window is upright and too narrow for the vehicle's
+ * controls. An upright tablet or window that fits them is fine, and so is any landscape window.
+ * @param {number} widthPx Window width.
+ * @param {number} heightPx Window height.
+ * @param {import('../../contracts/vehicle.js').LegalClass} legalClass Vehicle class.
+ * @returns {boolean} Ask for landscape.
+ */
+export function needsRotation(widthPx, heightPx, legalClass) {
+  const row = HUD_ROW_PX[legalClass];
+  return heightPx > widthPx && widthPx - 2 * HUD_PADDING_PX < row.left + row.right;
+}
+
+/**
+ * Whether the speed shown is over the limit. It compares the whole km/h the panel displays, so the
+ * cue never contradicts the two numbers the player sees.
+ * @param {number} speedKmh Speed; its sign (reversing) does not matter.
+ * @param {number | null} limitKmh Limit, or null when none is known.
+ * @returns {'normal' | 'over'} State.
+ */
+export function speedState(speedKmh, limitKmh) {
+  return limitKmh !== null && Math.round(Math.abs(speedKmh)) > limitKmh ? 'over' : 'normal';
+}
+
+/** The remaining time stands out from this many seconds down. */
+export const TIME_URGENT_S = 30;
+
+/**
+ * The remaining time of a run. Seconds are rounded up, so the clock reads 0:00 only at the end.
+ * @param {number | null | undefined} timeLeftS Seconds left; null or absent without a limit.
+ * @returns {{text: string, urgent: boolean} | null} Clock, or null when there is nothing to show.
+ */
+export function timeLeftView(timeLeftS) {
+  if (typeof timeLeftS !== 'number') return null;
+  return { text: formatClock(Math.ceil(timeLeftS)), urgent: timeLeftS <= TIME_URGENT_S };
+}
+
+/**
+ * @typedef {object} StartErrorView
+ * @property {string} message What went wrong and what the player can do.
+ * @property {'retry' | 'reload'} action Start the same run again, or reload the page: a browser may
+ *   remember a failed code download, so only a reload recovers from it.
+ */
+
+/** @type {Readonly<Record<import('../../contracts/hud.js').StartErrorCode, StartErrorView>>} */
+const START_ERRORS = Object.freeze({
+  webgl: {
+    message: 'Trình duyệt không mở được đồ hoạ 3D. Hãy bật tính năng tăng tốc phần cứng trong cài đặt trình duyệt hoặc dùng trình duyệt khác.',
+    action: 'retry',
+  },
+  chunk: { message: 'Trò chơi vừa được cập nhật hoặc mạng bị gián đoạn.', action: 'reload' },
+  map: { message: 'Không tải được bản đồ. Hãy kiểm tra kết nối mạng rồi thử lại.', action: 'retry' },
+  unknown: { message: 'Không khởi động được lượt chơi. Hãy thử lại hoặc chọn bản đồ khác.', action: 'retry' },
+});
+
+/**
+ * What the start-error screen says for a rejected start.
+ * @param {unknown} err Error `GameApi.start` rejected with; one without a known `code` is `unknown`.
+ * @returns {StartErrorView} Message and action.
+ */
+export function startErrorView(err) {
+  const code = /** @type {{code?: unknown} | null | undefined} */ (err)?.code;
+  return START_ERRORS[START_ERROR_CODES.find((c) => c === code) ?? 'unknown'];
 }

@@ -16,8 +16,10 @@
  * - Losing focus (`blur`) or a hidden tab (`visibilitychange`) releases every source.
  * - While an on-screen steering pointer is down its value is the steering; on release the ramp
  *   takes over from that value and returns it to centre.
- * - While input is enabled, bound keys have their default action prevented, so Space does not
- *   click a focused button and the arrows do not scroll.
+ * - While driving, bound keys have their default action prevented, so Space does not click a focused
+ *   button and the arrows do not scroll. While the run is paused only the keys that still act on it
+ *   (pause, camera, free-look) do; the rest keep their default action, so they work on the pause
+ *   panel. Key-ups are followed all the same, so no key stays held into the resumed run.
  * - `handbrake` and `brakeRear` are one control: either applies the handbrake on a car and the
  *   rear brake on a motorbike, so each vehicle shows its own key and a habit key still works.
  * - A motorbike has no gear selector to drive: the gear keys send no `gearCmd` for it. The rule
@@ -186,13 +188,19 @@ export function createInput({ legalClass, surfaceGrip, target, visibility, onPau
     else if (action === 'lightsCycle') edges.cycle = true;
   };
 
+  /**
+   * @param {ControlAction} action Action of a bound key.
+   * @returns {boolean} The game uses the key now, so the page must not.
+   */
+  const takesKey = (action) => enabled && (driving || action === 'pause' || action === 'camera' || action === 'look');
+
   /** @param {Event} ev Key event. */
   const onKeyDown = (ev) => {
     const e = /** @type {KeyboardEvent} */ (ev);
     if (e.ctrlKey || e.altKey || e.metaKey) return;
     const binding = BINDING_BY_CODE.get(e.code);
     if (!binding || !enabled) return;
-    e.preventDefault();
+    if (takesKey(binding.action)) e.preventDefault();
     if (binding.mode === 'hold') {
       heldCodes.add(e.code);
       syncLook();
@@ -206,7 +214,7 @@ export function createInput({ legalClass, surfaceGrip, target, visibility, onPau
     if (!binding) return;
     heldCodes.delete(e.code);
     syncLook();
-    if (enabled) e.preventDefault();
+    if (takesKey(binding.action)) e.preventDefault();
   };
 
   const onBlur = () => releaseAll();

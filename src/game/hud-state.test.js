@@ -89,6 +89,18 @@ describe('hudStateOf', () => {
     expect(TOAST_MS).toBe(6000);
   });
 
+  it('passes the time left through, null without one', () => {
+    const base = { frame: frameAt(3), context, score: 10, breaches: [], controlPreset: /** @type {const} */ ('simple'), runStatus: /** @type {const} */ ('running') };
+    expect(hudStateOf({ ...base, mode: 'scored', timeLeftS: 12.5 }).timeLeftS).toBe(12.5);
+    expect(hudStateOf({ ...base, mode: 'free' }).timeLeftS).toBeNull();
+  });
+
+  it('gives the pause cause only while paused', () => {
+    const base = { frame: frameAt(3), context, score: 10, breaches: [], controlPreset: /** @type {const} */ ('simple'), mode: /** @type {const} */ ('scored'), pauseCause: /** @type {const} */ ('background') };
+    expect(hudStateOf({ ...base, runStatus: 'paused' }).pauseCause).toBe('background');
+    expect(hudStateOf({ ...base, runStatus: 'running' })).not.toHaveProperty('pauseCause');
+  });
+
   it('drops a notice once its time is up and caps how many are sent', () => {
     // One notice at t = 1, four more in the last two seconds before its time is up.
     const end = 1 + HUD_NOTICE_S;

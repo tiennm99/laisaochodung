@@ -13,6 +13,7 @@
   import { formatGear, formatScore, formatSpeed, formatTally } from '../lib/format.js';
   import {
     CAMERA_SHORT_NAMES,
+    HUD_ROW_PX,
     actionLabel,
     buttonView,
     controlLayout,
@@ -21,6 +22,8 @@
     pedalControl,
     rpmFraction,
     showsReverseChip,
+    speedState,
+    timeLeftView,
   } from '../lib/hud-view.js';
   import { watchBadgeVisibility } from '../lib/key-label.js';
 
@@ -57,7 +60,7 @@
    * The left and right groups start 8 px from the steering's edge (a 112 px wheel, a 168 px
    * handlebar). The speed panel has a fixed width, so a faster readout never grows it: the car's
    * sits left of the stalk, the motorbike's right of the grip column. The clamp bounds are the
-   * widest extent of each side from the anchor: car, 64 + 120 + 8 + 148 px on the left and 64 + 344
+   * widest extent of each side from the anchor (`HUD_ROW_PX`): car, 64 + 120 + 8 + 148 px on the left and 64 + 344
    * px on the right; motorbike, 92 + 264 px on the left and 92 + 72 + 8 + 56 + 8 + 148 px on the
    * right (the grip column, then the push-back button).
    * Every group's bottom edge is 40 px above the padded bottom, so the map attribution under it
@@ -66,18 +69,19 @@
   const place = $derived(
     isCar
       ? {
-          cx: 'clamp(340px, 50%, calc(100% - 408px))',
           left: 'right-[calc(100%-var(--hud-cx)+64px)]',
           right: 'left-[calc(var(--hud-cx)+64px)]',
           speed: 'right-[calc(100%-var(--hud-cx)+192px)]',
         }
       : {
-          cx: 'clamp(356px, 50%, calc(100% - 384px))',
           left: 'right-[calc(100%-var(--hud-cx)+92px)]',
           right: 'left-[calc(var(--hud-cx)+92px)]',
           speed: 'left-[calc(var(--hud-cx)+236px)]',
         },
   );
+  const rowPx = $derived(HUD_ROW_PX[vehicle.legalClass]);
+  const speeding = $derived(speedState(hud.speedKmh, hud.speedLimitKmh) === 'over');
+  const timeLeft = $derived(timeLeftView(hud.timeLeftS));
   const notices = $derived(noticeItems(hud.notices));
   // Below 480 px of viewport height only the newest toast-stack item shows, with a count of the rest.
   const newest = $derived(newestToast(notices, toasts));
@@ -119,7 +123,7 @@
   <div
     class="absolute inset-0 pb-[max(0.75rem,env(safe-area-inset-bottom))] pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] pt-[max(0.75rem,env(safe-area-inset-top))]"
   >
-    <div class="relative h-full w-full" style:--hud-cx={place.cx} style:--hud-buttons-w="{buttonsW}px">
+    <div class="relative h-full w-full" style:--hud-cx="clamp({rowPx.left}px, 50%, calc(100% - {rowPx.right}px))" style:--hud-buttons-w="{buttonsW}px">
       <!-- The control layer: the only part of the HUD that takes pointers. A restart (a new
            `runKey`) rebuilds it, so no control keeps pointers from the last run. A drag that
            starts on its empty space (mouse or one finger) is free-look (`dragLook`). -->
@@ -221,13 +225,27 @@
 
       <!-- Readouts: no actions. -->
       <div class="absolute left-0 top-0 flex items-start gap-2" data-testid="hud-readouts">
-        <div class="rounded-lg border border-white/60 bg-white/90 px-3 py-1.5 shadow-md backdrop-blur">
-          {#if free}
-            <p class="text-xs text-stone-600">Lái tự do</p>
-            <p class="text-2xl font-bold" data-testid="hud-tally">{formatTally(hud.breachCount)}</p>
-          {:else}
-            <p class="text-xs text-stone-600">Điểm</p>
-            <p class="text-2xl font-bold" data-testid="hud-score">{formatScore(hud.score)}</p>
+        <div class="flex gap-3 rounded-lg border border-white/60 bg-white/90 px-3 py-1.5 shadow-md backdrop-blur">
+          <div>
+            {#if free}
+              <p class="text-xs text-stone-600">Lái tự do</p>
+              <p class="text-2xl font-bold" data-testid="hud-tally">{formatTally(hud.breachCount)}</p>
+            {:else}
+              <p class="text-xs text-stone-600">Điểm</p>
+              <p class="text-2xl font-bold" data-testid="hud-score">{formatScore(hud.score)}</p>
+            {/if}
+          </div>
+          {#if timeLeft}
+            <div>
+              <p class="whitespace-nowrap text-xs text-stone-600">Còn lại</p>
+              <p
+                class="text-2xl tabular-nums {timeLeft.urgent ? 'font-bold text-kepi-500' : ''}"
+                data-testid="hud-time-left"
+                data-urgent={timeLeft.urgent}
+              >
+                {timeLeft.text}
+              </p>
+            </div>
           {/if}
         </div>
         {#if hud.nav}
@@ -248,8 +266,13 @@
             <SpeedLimitSign limitKmh={hud.speedLimitKmh} verified={hud.speedLimitVerified} />
           </div>
           <div class="text-center">
-            <p class="min-w-[3ch] text-4xl font-bold tabular-nums leading-none" data-testid="hud-speed">{formatSpeed(hud.speedKmh)}</p>
-            <p class="text-xs text-stone-600">km/h</p>
+            <p class="min-w-[3ch] text-4xl font-bold tabular-nums leading-none {speeding ? 'text-kepi-500' : ''}" data-testid="hud-speed">{formatSpeed(hud.speedKmh)}</p>
+            <!-- Both texts are 16 px high and fit the column, so the cue never moves the panel. -->
+            {#if speeding}
+              <p class="whitespace-nowrap text-[10px] font-semibold leading-4 tracking-tight text-kepi-600" data-testid="hud-over-limit">Quá tốc độ</p>
+            {:else}
+              <p class="text-xs text-stone-600">km/h</p>
+            {/if}
           </div>
         </div>
         <div class="flex items-center gap-2">

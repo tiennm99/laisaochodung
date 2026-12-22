@@ -54,10 +54,13 @@ export function visibleNotices(notices, t) {
  *   session applied to the run.
  * @param {import('../contracts/hud.js').RunMode} args.mode Run mode the session applied.
  * @param {HudState['runStatus']} args.runStatus Run status.
+ * @param {number | null} [args.timeLeftS] Seconds left before the time limit; null (default) in a run
+ *   without one.
+ * @param {HudState['pauseCause']} [args.pauseCause] Why the run is paused; passed on only while paused.
  * @param {ScoreReport} [args.report] Final report, once finished.
  * @returns {HudState} HUD state.
  */
-export function hudStateOf({ frame, context, score, breaches, breachCount, notices = [], controlPreset, mode, runStatus, report }) {
+export function hudStateOf({ frame, context, score, breaches, breachCount, notices = [], controlPreset, mode, runStatus, timeLeftS = null, pauseCause, report }) {
   const { ego } = frame;
   /** @type {HudState} */
   const state = {
@@ -86,7 +89,9 @@ export function hudStateOf({ frame, context, score, breaches, breachCount, notic
     controlPreset,
     mode,
     runStatus,
+    timeLeftS,
   };
+  if (runStatus === 'paused' && pauseCause) state.pauseCause = pauseCause;
   if (report) state.report = report;
   return state;
 }

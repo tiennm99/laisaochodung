@@ -1,8 +1,12 @@
 <script>
   import PageShell from '../layout/page-shell.svelte';
   import { formatDate, sourceLabel } from '../lib/format.js';
-  import { loadSources } from '../lib/catalog.js';
+  import { fineDecrees, loadSources } from '../lib/catalog.js';
   import { pageHref } from '../lib/route.js';
+  import { LEGAL_CHECKED_ON } from '../../config/site.js';
+
+  /** Signed copy on the Government portal. */
+  const DIRECTIVE_URL = 'https://datafiles.chinhphu.vn/cpp/files/vbpq/2026/12/42_ct-ttg_15122026_3-signed.signed.pdf';
 
   const sources = loadSources().catch((/** @type {unknown} */ err) => {
     console.error('Failed to read the legal sources', err);
@@ -39,12 +43,20 @@
     </ul>
 
     <h2 class="pt-4 text-xl font-semibold">Văn bản làm căn cứ</h2>
+    <p data-testid="legal-outlook">
+      <a class="text-police-700 underline hover:text-police-900" href={DIRECTIVE_URL} target="_blank" rel="noopener noreferrer">Chỉ thị 42/CT-TTg ngày 15/12/2026</a>
+      của Thủ tướng Chính phủ yêu cầu nghiên cứu sửa đổi, bổ sung quy định xử lý vi phạm về trật tự, an toàn
+      giao thông. Mức phạt hiện hành vẫn được áp dụng cho đến khi văn bản mới có hiệu lực.
+    </p>
     {#await sources}
       <p class="text-stone-600">Đang tải danh sách văn bản…</p>
     {:then list}
       {#if list === null || list.length === 0}
         <p class="text-stone-600" data-testid="sources-missing">Chưa có dữ liệu văn bản trong bản dựng này.</p>
       {:else}
+        <p data-testid="legal-checked">
+          Tính đến lần kiểm tra ngày {formatDate(LEGAL_CHECKED_ON)}, mức phạt trong trò chơi theo {fineDecrees(list)}.
+        </p>
         <ul class="space-y-3" data-testid="sources">
           {#each list as source (source.id)}
             <li class="rounded-lg border border-stone-200 bg-stone-50 p-3">
