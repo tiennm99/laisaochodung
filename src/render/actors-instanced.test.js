@@ -6,7 +6,7 @@ import map from '../../tests/fixtures/map-minimal.json' with { type: 'json' };
 import frames from '../../tests/fixtures/frames-straight.json' with { type: 'json' };
 import trafficParams from '../generated/traffic-params.json' with { type: 'json' };
 import { ACTOR_LIGHTS, NO_VIOLATIONS } from '../contracts/index.js';
-import { DETAIL_HYSTERESIS, DETAIL_SLOTS, FADE_S, carLampPositions, createActorViews } from './actors.js';
+import { DETAIL_HYSTERESIS, DETAIL_SLOTS, FADE_S, WRECK_FADE_RANGE_M, WRECK_FADE_S, WRECK_FADE_SLOTS, carLampPositions, createActorViews } from './actors.js';
 import { createGltfLoader } from './assets.js';
 import { blinkOn } from './math.js';
 import { bakeFallenRider, bakePose, bakeRider, CHARACTER_HEIGHT_M } from './rider-bake.js';
@@ -401,7 +401,7 @@ describe('instanced traffic view', () => {
     view.dispose();
   });
 
-  it('clears the debris with the wreck: once the traffic removes it, nothing of it is drawn', async () => {
+  it('clears the debris with the wreck: once the traffic removes it and it has faded out, nothing of it is drawn', async () => {
     const view = createActorViews(fixture, assets);
     const car = agent('npc-1', 'car', 10, { state: 'crashed', speed: 0 });
     const other = agent('npc-2', 'bus', 40);
@@ -411,8 +411,240 @@ describe('instanced traffic view', () => {
     const debrisCount = () => drawn(view.group).filter((m) => m.name.startsWith('debris:')).reduce((n, m) => n + m.count, 0);
     expect(debrisCount()).toBe(3);
     view.update(null, frameWith(3, [other]), 1, true);
+    expect(debrisCount()).toBe(3);
+    view.update(null, frameWith(33, [other]), 1, true);
     expect(debrisCount()).toBe(0);
     expect(drawn(view.group).filter((m) => m.name.startsWith('car:')).reduce((n, m) => n + m.count, 0)).toBe(0);
+    view.dispose();
+  });
+});
+
+describe('head and tail lamps', () => {
+  /**
+   * Drawn instances of a lamp set.
+   * @param {import('three').Group} group Actor group.
+   * @param {string} name Set name.
+   * @returns {number} Instances, 0 for a set never made or hidden.
+   */
+  const count = (group, name) => drawn(group).find((m) => m.name === name)?.count ?? 0;
+  const roles = ['lamp:head', 'lamp:tail', 'lamp:head-glow', 'lamp:tail-glow'];
+
+  it('lights two head and two tail lamps per car at night or in rain, one per motorbike, and none on a clear day', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const view = createActorViews(fixture, assets);
+    const counts = () => roles.map((name) => count(view.group, name));
+    const car = [agent('npc-1', 'car', 10)];
+    view.update(null, frameWith(1, car), 1, true);
+    expect(counts()).toEqual([0, 0, 0, 0]);
+    view.update(null, frameWith(2, car), 1, true, 0.1, false);
+    expect(counts()).toEqual([0, 0, 0, 0]);
+    view.update(null, frameWith(3, car), 1, true, 1, false);
+    expect(counts()).toEqual([2, 2, 2, 2]);
+    view.update(null, frameWith(4, car), 1, true, 0, true);
+    expect(counts()).toEqual([2, 2, 2, 2]);
+    view.update(null, frameWith(5, [...car, agent('npc-2', 'bus', 30), agent('npc-3', 'motorbike', 50)]), 1, true, 1, true);
+    expect(counts()).toEqual([5, 5, 5, 5]);
+    view.update(null, frameWith(6, car), 1, true, 0, false);
+    expect(counts()).toEqual([0, 0, 0, 0]);
+    view.dispose();
+  });
+
+  it('puts head lamps at the front and tail lamps at the rear, facing outwards and free of fog', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const view = createActorViews(fixture, assets);
+    const car = agent('npc-1', 'car', 10);
+    view.update(null, frameWith(1, [car]), 1, true, 1, false);
+    for (const [name, side] of /** @type {const} */ ([['lamp:head', 1], ['lamp:head-glow', 1], ['lamp:tail', -1], ['lamp:tail-glow', -1]])) {
+      const mesh = setNamed(view.group, name);
+      const material = /** @type {import('three').MeshBasicMaterial} */ (mesh.material);
+      expect(material.fog, name).toBe(false);
+      const m = new Matrix4().fromArray(mesh.instanceMatrix.array, 0);
+      // Heading 0 drives towards +X.
+      expect((new Vector3().setFromMatrixPosition(m).x - 10) * side, name).toBeGreaterThan(car.lengthM / 2);
+      expect(new Vector3(0, 0, 1).transformDirection(m).x * side, name).toBeCloseTo(1, 5);
+    }
+    view.dispose();
+  });
+
+  it('keeps every front indicator clear of the head lamp and draws it, with its own glow, over the glare', async () => {
+    const view = createActorViews(fixture, assets);
+    const on = [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6].find((t) => blinkOn(t));
+    /** @type {ActorPose[]} */
+    const poses = [];
+    for (const model of Object.keys(trafficParams.models)) {
+      if (model === 'pedestrian') continue;
+      for (let variant = 0; variant < 12; variant += 1) poses.push(agent(`npc-${poses.length}`, model, poses.length * 20, { variant, lights: ACTOR_LIGHTS.hazard }));
+    }
+    const bodies = new Set(poses.map((p) => resolveLook(p).body));
+    for (const key of Object.keys(CAR_BODIES)) expect(bodies, key).toContain(key);
+    view.update(null, frameWith(1, poses, on), 1, true, 1, true);
+    await settle();
+    view.update(null, frameWith(2, poses, on), 1, true, 1, true);
+
+    /**
+     * Quads of a lamp set facing the front (heading 0 drives towards +X).
+     * @param {string} name Set name.
+     * @returns {{x: number, y: number, z: number, w: number, h: number}[]} Centres and sizes.
+     */
+    const front = (name) => {
+      const mesh = setNamed(view.group, name);
+      return Array.from({ length: mesh.count }, (_, i) => {
+        const m = new Matrix4().fromArray(mesh.instanceMatrix.array, i * 16);
+        const pos = new Vector3().setFromMatrixPosition(m);
+        const size = new Vector3().setFromMatrixScale(m);
+        return { facing: new Vector3(0, 0, 1).transformDirection(m).x, x: pos.x, y: pos.y, z: pos.z, w: size.x, h: size.y };
+      }).filter((r) => r.facing > 0);
+    };
+    const heads = front('lamp:head');
+    const signals = front('lamp:indicator');
+    expect(signals).toHaveLength(2 * poses.length);
+    for (const s of signals) {
+      const near = heads.filter((h) => Math.abs(h.x - s.x) < 1);
+      expect(near.length).toBeGreaterThan(0);
+      for (const h of near) {
+        const apart = Math.max(Math.abs(h.z - s.z) - (h.w + s.w) / 2, Math.abs(h.y - s.y) - (h.h + s.h) / 2);
+        expect(apart, `x ${s.x}`).toBeGreaterThan(0);
+      }
+    }
+
+    // The glare is transparent, so only a transparent signal with a later order is drawn over it.
+    const [lamp, glow, glare] = ['lamp:indicator', 'lamp:indicator-glow', 'lamp:head-glow'].map((name) => setNamed(view.group, name));
+    for (const mesh of [lamp, glow]) {
+      const material = /** @type {import('three').MeshBasicMaterial} */ (mesh.material);
+      expect(material.transparent, mesh.name).toBe(true);
+      expect(material.fog, mesh.name).toBe(false);
+      expect(mesh.renderOrder, mesh.name).toBeGreaterThan(glare.renderOrder);
+    }
+    expect(lamp.renderOrder).toBeGreaterThan(glow.renderOrder);
+    expect(glow.count).toBe(lamp.count);
+    // No glow by day.
+    view.update(null, frameWith(3, poses, on), 1, true, 0, false);
+    expect(count(view.group, 'lamp:indicator')).toBe(4 * poses.length);
+    expect(count(view.group, 'lamp:indicator-glow')).toBe(0);
+    view.dispose();
+  });
+
+  it('shows the brake lamp in place of the tail lamp, brighter', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const view = createActorViews(fixture, assets);
+    view.update(null, frameWith(1, [agent('npc-1', 'car', 10), agent('npc-2', 'car', 20, { lights: ACTOR_LIGHTS.brake })]), 1, true, 1, true);
+    expect(count(view.group, 'lamp:tail')).toBe(2);
+    expect(count(view.group, 'lamp:brake')).toBe(2);
+    expect(count(view.group, 'lamp:tail-glow')).toBe(4);
+    const red = (/** @type {string} */ name) => /** @type {import('three').MeshBasicMaterial} */ (setNamed(view.group, name).material).color.r;
+    expect(red('lamp:tail')).toBeLessThan(red('lamp:brake') / 2);
+    view.dispose();
+  });
+
+  it('lights no lamp on a wreck', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const view = createActorViews(fixture, assets);
+    const wrecks = [
+      agent('npc-1', 'car', 10, { state: 'crashed' }),
+      agent('npc-2', 'motorbike', 20, { state: 'fallen' }),
+      agent('npc-3', 'bus', 40, { state: 'crashed' }),
+    ];
+    view.update(null, frameWith(1, wrecks), 1, true, 1, true);
+    expect(drawn(view.group).filter((m) => m.name.startsWith('lamp:'))).toEqual([]);
+    // Nor while the wrecks fade out.
+    view.update(null, frameWith(2, []), 1, true, 1, true);
+    expect(drawn(view.group).length).toBeGreaterThan(0);
+    expect(drawn(view.group).filter((m) => m.name.startsWith('lamp:'))).toEqual([]);
+    view.dispose();
+  });
+
+  it('stays within capacity with every agent lit and every wreck slot fading, for four more draw calls', async () => {
+    const errors = vi.spyOn(console, 'error');
+    const small = /** @type {GameMap} */ ({ ...fixture, actors: [], traffic: { .../** @type {object} */ (fixture.traffic), maxAgents: 20 } });
+    const view = createActorViews(small, assets);
+    const cars = (/** @type {string} */ prefix, /** @type {number} */ n, /** @type {Partial<ActorPose>} */ over = {}) =>
+      Array.from({ length: n }, (_, i) => agent(`${prefix}-${i}`, 'taxi', i, over));
+    view.update(null, frameWith(1, cars('wreck', 20, { state: 'crashed' })), 1, true);
+    await settle();
+    // Every wreck leaves on the tick the map fills up again.
+    view.update(null, frameWith(2, cars('npc', 20)), 1, true);
+    const byDay = drawn(view.group).length;
+    view.update(null, frameWith(3, cars('npc', 20)), 1, true, 1, true);
+    expect(drawn(view.group).length).toBe(byDay + 4);
+    expect(setNamed(view.group, 'car:taxi').count).toBe(20 + WRECK_FADE_SLOTS);
+    expect(count(view.group, 'lamp:head')).toBe(40);
+    for (const m of drawn(view.group)) expect(m.count, m.name).toBeLessThanOrEqual(m.instanceMatrix.count);
+    expect(errors).not.toHaveBeenCalled();
+    view.dispose();
+  });
+});
+
+describe('wreck fade-out', () => {
+  const egoX = base.ego.pos.x;
+  const egoZ = base.ego.pos.z;
+  /**
+   * Views that have drawn one wreck at a distance from the player, still in the frame.
+   * @param {number} distance Metres along x from the player.
+   * @param {Partial<ActorPose>} [over] Pose overrides.
+   * @returns {Promise<import('./actors.js').ActorViews>} Views.
+   */
+  const withWreck = async (distance, over = {}) => {
+    const view = createActorViews(fixture, assets);
+    const wreck = agent('npc-1', 'taxi', egoX + distance, { pos: { x: egoX + distance, z: egoZ }, state: 'crashed', speed: 0, ...over });
+    view.update(null, frameWith(60, [wreck], 1), 1, true);
+    await settle();
+    view.update(null, frameWith(61, [wreck], 2), 1, true);
+    return view;
+  };
+  const scaleOf = (/** @type {InstancedMesh} */ mesh) => new Vector3().setFromMatrixScale(new Matrix4().fromArray(mesh.instanceMatrix.array, 0)).y;
+
+  it('scales a wreck and its debris down over the fade time after it leaves the frame near the player', async () => {
+    const view = await withWreck(20);
+    const full = scaleOf(setNamed(view.group, 'car:taxi'));
+    view.update(null, frameWith(62, [], 3), 1, true);
+    expect(scaleOf(setNamed(view.group, 'car:taxi'))).toBeCloseTo(full, 5);
+    view.update(null, frameWith(63, [], 3 + WRECK_FADE_S / 2), 1, true);
+    expect(setNamed(view.group, 'car:taxi').count).toBe(1);
+    expect(scaleOf(setNamed(view.group, 'car:taxi'))).toBeCloseTo(full / 2, 5);
+    const debris = drawn(view.group).filter((m) => m.name.startsWith('debris:'));
+    expect(debris).toHaveLength(3);
+    for (const m of debris) expect(scaleOf(m)).toBeCloseTo(0.5, 5);
+    view.update(null, frameWith(64, [], 3 + WRECK_FADE_S), 1, true);
+    expect(drawn(view.group)).toEqual([]);
+    view.dispose();
+  });
+
+  it('fades a fallen motorbike with its rider', async () => {
+    const view = await withWreck(20, { ...agent('npc-1', 'motorbike', 0), pos: { x: egoX + 20, z: egoZ }, state: 'fallen' });
+    view.update(null, frameWith(62, [], 3), 1, true);
+    expect(drawn(view.group).map((m) => m.name)).toContain('rider:fallen');
+    view.update(null, frameWith(63, [], 4), 1, true);
+    expect(drawn(view.group)).toEqual([]);
+    view.dispose();
+  });
+
+  it('drops at once a wreck far from the player and a vehicle that was driving', async () => {
+    for (const [distance, over] of /** @type {[number, Partial<ActorPose>][]} */ ([[200, {}], [WRECK_FADE_RANGE_M + 1, {}], [20, { state: 'moving' }]])) {
+      const view = await withWreck(distance, over);
+      expect(drawn(view.group).length).toBeGreaterThan(0);
+      view.update(null, frameWith(62, [], 3), 1, true);
+      expect(drawn(view.group)).toEqual([]);
+      view.dispose();
+    }
+  });
+
+  it('clears fading wrecks when the tick goes backwards and on reset', async () => {
+    const back = await withWreck(20);
+    back.update(null, frameWith(62, [], 3), 1, true);
+    expect(drawn(back.group).length).toBeGreaterThan(0);
+    back.update(null, frameWith(0, [], 3), 1, true);
+    expect(drawn(back.group)).toEqual([]);
+    back.dispose();
+    // A wreck still in the last frame of the old run does not fade into the new one either.
+    const restarted = await withWreck(20);
+    restarted.update(null, frameWith(0, [], 0), 1, true);
+    expect(drawn(restarted.group)).toEqual([]);
+    restarted.dispose();
+    const view = await withWreck(20);
+    view.update(null, frameWith(62, [], 3), 1, true);
+    view.reset();
+    view.update(null, frameWith(63, [], 3), 1, true);
+    expect(drawn(view.group)).toEqual([]);
     view.dispose();
   });
 });
@@ -622,6 +854,10 @@ describe('vehicle models', () => {
 describe('car lamp positions', () => {
   it('rewrites one reused table for each footprint', () => {
     const out = {
+      head: [
+        [0, 0, 0],
+        [0, 0, 0],
+      ],
       brake: [
         [0, 0, 0],
         [0, 0, 0],
@@ -640,6 +876,8 @@ describe('car lamp positions', () => {
     expect(out.left[1]).toBe(inner);
     for (const p of [...out.brake, out.left[0], out.right[0]]) expect(p[2]).toBeCloseTo(-2.13, 9);
     expect(out.left[1][2]).toBeCloseTo(2.13, 9);
+    for (const p of out.head) expect(p[2]).toBeCloseTo(2.13, 9);
+    expect(out.head[0][0]).toBeCloseTo(-out.head[1][0], 9);
     expect(out.brake[0][0]).toBeCloseTo(-out.brake[1][0], 9);
     expect(out.left[0][0]).toBeCloseTo(-out.right[0][0], 9);
     carLampPositions(5, 2, 1.4, out);

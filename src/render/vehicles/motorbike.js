@@ -33,7 +33,7 @@ import { boxPart, CELL, FIXED, merge, PAINT_BODY, profilePart, rodPart } from '.
  * @property {number} lengthM Nominal length.
  * @property {number} widthM Nominal width (handlebar span).
  * @property {number} heightM Nominal height without rider.
- * @property {{brake: [number, number, number][], left: [number, number, number][], right: [number, number, number][]}} lamps
+ * @property {{head: [number, number, number][], brake: [number, number, number][], left: [number, number, number][], right: [number, number, number][]}} lamps
  *   Lamp centres in the vehicle frame.
  */
 
@@ -193,6 +193,7 @@ function scooter() {
     widthM: 0.74,
     heightM: 1.3,
     lamps: {
+      head: [[0, 0.8, 0.84]],
       brake: [[0, 0.68, -0.97]],
       left: [
         [0.13, 0.89, 0.64],
@@ -329,6 +330,7 @@ function underbone() {
     widthM: 0.74,
     heightM: 1.32,
     lamps: {
+      head: [[0, 1.0, 0.8]],
       brake: [[0, 0.72, -1.0]],
       left: [
         [0.18, 0.98, 0.6],
@@ -351,6 +353,10 @@ export function buildMotorbike(type) {
   if (type === 'scooter') return scooter();
   if (type === 'underbone') return underbone();
   // No procedural sport bike: the underbone stands in until (or instead of) its vehicle model.
-  if (type === 'sportbike') return { ...underbone(), type: 'sportbike' };
+  if (type === 'sportbike') {
+    const base = underbone();
+    // Its vehicle model carries the headlamp lower, in the fairing.
+    return { ...base, type: 'sportbike', lamps: { ...base.lamps, head: [[0, 0.85, 0.82]] } };
+  }
   throw new Error(`Unknown motorbike type ${String(type)}`);
 }

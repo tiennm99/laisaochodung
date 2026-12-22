@@ -255,6 +255,9 @@ export function createRenderer(canvas, map, vehicleInfo) {
   let drawCalls = 0;
   /** @type {{prev: Frame | null, frame: Frame, alpha: number} | null} The last frame drawn, for a redraw on a camera switch. */
   let last = null;
+  /** Size of the last `resize`, CSS pixels. */
+  let sizeW = 0;
+  let sizeH = 0;
   /** Wall time of the last `render` call: the loop renders every frame while the run is running. */
   let lastRender = -Infinity;
   /** @type {number | null} Pending free-look redraw while no frame is being rendered. */
@@ -318,7 +321,7 @@ export function createRenderer(canvas, map, vehicleInfo) {
     const night = environment.update(frame.env, focus, now);
     ego.update(pose, frame.ego, angles, lampState(frame.ego, frame.t, night));
     cockpit.update(frame.ego.wheels[0]?.steer ?? 0);
-    actors.update(prev, frame, alpha, newTick);
+    actors.update(prev, frame, alpha, newTick, night, frame.env.weather === 'rain');
     lights?.update(frame.trafficLights, frame.t);
     pedestrianLights?.update(frame.t);
     chunks?.update(frame);
@@ -395,9 +398,15 @@ export function createRenderer(canvas, map, vehicleInfo) {
     resize(width, height) {
       const w = Math.max(1, Math.floor(width));
       const h = Math.max(1, Math.floor(height));
+      // Setting a size clears the canvas, even to the same one.
+      if (disposed || (w === sizeW && h === sizeH)) return;
+      sizeW = w;
+      sizeH = h;
       gl.setSize(w, h, false);
       rig.camera.aspect = w / h;
       rig.camera.updateProjectionMatrix();
+      // While paused or finished no loop draws the scene again.
+      if (last) draw(last.prev, last.frame, last.alpha, true);
     },
     dispose() {
       if (disposed) return;

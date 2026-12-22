@@ -18,7 +18,7 @@ export const BUS_SIZE = Object.freeze({ lengthM: 10.5, widthM: 2.5, heightM: 3.3
  * @property {import('three').BufferGeometry} body Body without wheels.
  * @property {import('./motorbike.js').WheelSpec[]} wheels Front then rear axle; each is drawn on
  *   both sides.
- * @property {{brake: [number, number, number][], left: [number, number, number][], right: [number, number, number][]}} lamps
+ * @property {{head: [number, number, number][], brake: [number, number, number][], left: [number, number, number][], right: [number, number, number][]}} lamps
  *   Lamp centres.
  */
 
@@ -88,6 +88,10 @@ export function buildBus() {
       { z: rear, radius: 0.5, width: 0.42 },
     ],
     lamps: {
+      head: [
+        [0.88, 0.8, half + 0.04],
+        [-0.88, 0.8, half + 0.04],
+      ],
       brake: [
         [1.0, 1.25, -half - 0.04],
         [-1.0, 1.25, -half - 0.04],

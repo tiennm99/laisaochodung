@@ -14,7 +14,10 @@
  *   per type and rider); a vehicle model draws its rider and pillion passenger, baked on its
  *   `seat` and `pillion` anchors, in sets of their own, and its wheels in a shared wheel set;
  * - brake and indicator lamps, emissive quads driven by `pose.lights` (indicators blink on the
- *   frame time);
+ *   frame time); while the head lamps are lit, a lit indicator has an orange glow of its own and
+ *   both are drawn over the head and tail glows, so the glare never hides a turn signal;
+ * - head and tail lamps with a soft additive glow, lit at night or in rain on every vehicle that is
+ *   not a wreck; they ignore fog, so an oncoming vehicle shows through rain, and cast no light;
  * - wrecks: a `crashed` car is darkened and tilted, a `fallen` motorbike lies on its side with
  *   its rider lying beside it, and debris lies where the wreck happened.
  *
@@ -27,17 +30,21 @@
  *
  * Every vehicle model, wheel and debris piece samples the vehicle palette (`VEHICLE_PALETTE`);
  * stand-ins and riders sample the Mini Characters colour map. A new id fades in by scaling up
- * from its ground point over `FADE_S` (no transparent pass). Paint colours touch only the paint
+ * from its ground point over `FADE_S` (no transparent pass), and a wreck near the player that leaves
+ * the frame scales down with its debris over `WRECK_FADE_S`. Paint colours touch only the paint
  * texels (`vehicles/look-material.js`).
  */
 
 import {
+  AdditiveBlending,
   BufferGeometry,
+  DataTexture,
   DoubleSide,
   DynamicDrawUsage,
   Group,
   InstancedBufferAttribute,
   InstancedMesh,
+  LinearFilter,
   Matrix4,
   MeshBasicMaterial,
   PlaneGeometry,
@@ -71,6 +78,14 @@ import { PALETTE_TEXTURE, merge, unitWheel } from './vehicles/procedural.js';
 const STRIDE_M = 1.4;
 /** Fade-in time of a new agent, seconds. */
 export const FADE_S = 0.5;
+/** Fade-out time of a wreck that leaves the frame near the player, seconds (design). */
+export const WRECK_FADE_S = 0.5;
+/** A wreck leaving the frame farther than this from the player is dropped at once, metres (design). */
+export const WRECK_FADE_RANGE_M = 60;
+/** Most wrecks fading out at once: extra instances on top of the map's agents and actors. */
+export const WRECK_FADE_SLOTS = 8;
+/** Night factor above which vehicles light their head and tail lamps (design). */
+export const LAMPS_FROM_NIGHT = 0.1;
 /** Most scripted pedestrians drawn as skinned, animated figures; the rest stay primitive. */
 export const MAX_SKINNED_PEDESTRIANS = 8;
 /** Shade of a wrecked car (1 is unchanged). */
@@ -86,6 +101,14 @@ export const DETAIL_HYSTERESIS = 4;
 /** Colour of lit brake lamps and indicators (sRGB). */
 const BRAKE_LIT = 0xff2a1a;
 const INDICATOR_LIT = 0xffa000;
+/** Colours of lit head and tail lamps and their glow (sRGB); a tail lamp is much dimmer than a brake lamp. */
+const HEAD_LIT = 0xfff1d0;
+const TAIL_LIT = 0x64100a;
+const HEAD_GLOW = 0xffe2b0;
+const TAIL_GLOW = 0x300806;
+/** Glow opacity by day (rain only) and at full night. */
+const GLOW_DAY = 0.35;
+const GLOW_NIGHT = 1;
 
 /**
  * @typedef {object} ActorAssets
@@ -105,7 +128,9 @@ const DEFAULT_ASSETS = { loadModel, loadTexture };
 /**
  * @typedef {object} ActorViews
  * @property {Group} group Meshes.
- * @property {(prev: Frame | null, frame: Frame, alpha: number, newTick: boolean) => void} update Pose every actor.
+ * @property {(prev: Frame | null, frame: Frame, alpha: number, newTick: boolean, night?: number, rain?: boolean) => void} update
+ *   Pose every actor; the night factor (0..1, 0 by default) and rain (off by default) light the
+ *   head and tail lamps. A tick older than the last one starts over, as `reset` does.
  * @property {() => void} reset Forget accumulated wheel and walk phases, fades and wrecks.
  * @property {() => void} dispose Free resources.
  */
@@ -241,9 +266,28 @@ class InstancedSet {
  * @property {number} fadeFrom Frame time the fade-in started; -Infinity for no fade.
  * @property {number} sign ±1 from the id: side a wreck tilts or falls to.
  * @property {{x: number, z: number} | null} wreck Where it crashed or fell.
+ * @property {ActorPose | null} last Copy of the last pose while crashed or fallen, for the fade-out
+ *   once it leaves the frame; null otherwise.
  * @property {number} walk Walk phase (pedestrians).
  * @property {boolean} near Drawn with the near model (one of the nearest vehicles).
  * @property {number} d2 Squared distance to the player at the last ranking.
+ */
+
+/**
+ * A wreck that left the frame and is fading out.
+ * @typedef {object} FadingWreck
+ * @property {ActorPose} pose Last pose.
+ * @property {AgentState} st State.
+ * @property {number} from Frame time it left.
+ */
+
+/**
+ * Lamp positions `[x, y, z]` per role in metres in the vehicle frame (left +X, front +Z).
+ * @typedef {object} LampTable
+ * @property {number[][]} head Head lamps.
+ * @property {number[][]} brake Brake lamps, also the tail lamps.
+ * @property {number[][]} left Left indicators.
+ * @property {number[][]} right Right indicators.
  */
 
 /**
@@ -269,7 +313,7 @@ export function createActorViews(map, assets, { detailSlots = 0 } = {}) {
   const vehicles = new Group();
   vehicles.name = 'vehicles';
   group.add(vehicles);
-  const capacity = Math.max(1, (map.traffic?.maxAgents ?? 0) + map.actors.length);
+  const capacity = Math.max(1, (map.traffic?.maxAgents ?? 0) + map.actors.length) + WRECK_FADE_SLOTS;
   let disposed = false;
 
   /**
@@ -295,8 +339,19 @@ export function createActorViews(map, assets, { detailSlots = 0 } = {}) {
       })
       .catch(failed(`Texture ${path}`));
   }
-  const brakeMaterial = new MeshBasicMaterial({ color: BRAKE_LIT, side: DoubleSide, toneMapped: false });
-  const indicatorMaterial = new MeshBasicMaterial({ color: INDICATOR_LIT, side: DoubleSide, toneMapped: false });
+  // Brake lamps ignore fog as the tail lamps do, or a braking car would turn darker in rain.
+  const brakeMaterial = new MeshBasicMaterial({ color: BRAKE_LIT, side: DoubleSide, toneMapped: false, fog: false });
+  // Transparent only to be drawn after the glows, which are transparent too (`renderOrder`).
+  const indicatorMaterial = new MeshBasicMaterial({ color: INDICATOR_LIT, side: DoubleSide, transparent: true, toneMapped: false, fog: false });
+  const headMaterial = new MeshBasicMaterial({ color: HEAD_LIT, toneMapped: false, fog: false });
+  const tailMaterial = new MeshBasicMaterial({ color: TAIL_LIT, toneMapped: false, fog: false });
+  const glowMap = glowTexture();
+  const glowMaterials = [HEAD_GLOW, TAIL_GLOW].map(
+    (color) =>
+      new MeshBasicMaterial({ color, map: glowMap, blending: AdditiveBlending, transparent: true, depthWrite: false, toneMapped: false, fog: false }),
+  );
+  // Blended normally: added to the white head glow, orange would only turn whiter.
+  const indicatorGlowMaterial = new MeshBasicMaterial({ color: INDICATOR_LIT, map: glowMap, transparent: true, depthWrite: false, toneMapped: false, fog: false });
   const lampQuad = new PlaneGeometry(1, 1);
 
   /** @type {Map<string, InstancedSet>} */
@@ -308,12 +363,14 @@ export function createActorViews(map, assets, { detailSlots = 0 } = {}) {
    * @param {import('three').Material} material Material.
    * @param {number} perAgent Instances per agent.
    * @param {boolean} [look] Look attributes (false for lamps).
+   * @param {number} [renderOrder] Draw order within the transparent pass.
    * @returns {InstancedSet} Set.
    */
-  const set = (name, geometry, material, perAgent, look = true) => {
+  const set = (name, geometry, material, perAgent, look = true, renderOrder = 0) => {
     let s = sets.get(name);
     if (!s) {
       s = new InstancedSet(name, geometry(), material, capacity * perAgent, look);
+      s.mesh.renderOrder = renderOrder;
       sets.set(name, s);
       vehicles.add(s.mesh);
     }
@@ -581,7 +638,12 @@ export function createActorViews(map, assets, { detailSlots = 0 } = {}) {
   });
 
   const brakeLamps = () => set('lamp:brake', () => lampQuad.clone(), brakeMaterial, 2, false);
-  const indicatorLamps = () => set('lamp:indicator', () => lampQuad.clone(), indicatorMaterial, 4, false);
+  const indicatorLamps = () => set('lamp:indicator', () => lampQuad.clone(), indicatorMaterial, 4, false, 2);
+  const indicatorGlows = () => set('lamp:indicator-glow', () => lampQuad.clone(), indicatorGlowMaterial, 4, false, 1);
+  const headLamps = () => set('lamp:head', () => lampQuad.clone(), headMaterial, 2, false);
+  const tailLamps = () => set('lamp:tail', () => lampQuad.clone(), tailMaterial, 2, false);
+  const headGlows = () => set('lamp:head-glow', () => lampQuad.clone(), glowMaterials[0], 2, false);
+  const tailGlows = () => set('lamp:tail-glow', () => lampQuad.clone(), glowMaterials[1], 2, false);
 
   // Scripted pedestrians: one view each, the first few skinned.
   /** @type {Map<string, import('./vehicle-view.js').PedestrianView>} */
@@ -604,6 +666,11 @@ export function createActorViews(map, assets, { detailSlots = 0 } = {}) {
   /** @type {Set<string>} */
   const seen = new Set();
   let fresh = true;
+  /** @type {FadingWreck[]} Wrecks fading out, oldest first; at most `WRECK_FADE_SLOTS`. */
+  const fading = [];
+  let lastTick = -Infinity;
+  /** Head and tail lamps are lit this frame. */
+  let lampsOn = false;
 
   // Scratch objects.
   const base = new Matrix4();
@@ -620,8 +687,12 @@ export function createActorViews(map, assets, { detailSlots = 0 } = {}) {
   const keep = lookRgb(null);
   const sides = [1, -1];
   const drawPose = { x: 0, y: 0, z: 0, heading: 0 };
-  /** @type {{brake: number[][], left: number[][], right: number[][]}} */
+  /** @type {LampTable} */
   const carLampsAt = {
+    head: [
+      [0, 0, 0],
+      [0, 0, 0],
+    ],
     brake: [
       [0, 0, 0],
       [0, 0, 0],
@@ -656,6 +727,7 @@ export function createActorViews(map, assets, { detailSlots = 0 } = {}) {
         fadeFrom: fresh ? -Infinity : t,
         sign: hashId(pose.id) % 2 === 0 ? 1 : -1,
         wreck: null,
+        last: null,
         walk: 0,
         near: false,
         d2: 0,
@@ -705,19 +777,43 @@ export function createActorViews(map, assets, { detailSlots = 0 } = {}) {
   };
 
   /**
+   * Draws a lit indicator, with its glow while the head and tail lamps are lit.
+   * @param {Matrix4} frame Model frame in metres.
+   * @param {number[]} p Position.
+   * @param {number} size Lamp size factor.
+   */
+  const indicator = (frame, p, size) => {
+    lamp(indicatorLamps(), frame, p[0], p[1], p[2], 0.12 * size, 0.08 * size);
+    if (!lampsOn) return;
+    const z = p[2] + (p[2] < 0 ? -1 : 1) * GLOW_OFFSET_M;
+    lamp(indicatorGlows(), frame, p[0], p[1], z, INDICATOR_GLOW_M * size, INDICATOR_GLOW_M * size);
+  };
+
+  /**
    * Draws the lamps of a pose from metre positions in its model frame.
    * @param {ActorPose} pose Pose.
    * @param {Matrix4} frame Model frame in metres.
-   * @param {{brake: number[][], left: number[][], right: number[][]}} at Lamp positions.
+   * @param {LampTable} at Lamp positions.
    * @param {number} size Lamp size factor.
    * @param {number} t Frame time.
    */
   const lamps = (pose, frame, at, size, t) => {
     const lit = pose.lights;
     if (lit.brake) for (const p of at.brake) lamp(brakeLamps(), frame, p[0], p[1], p[2], 0.28 * size, 0.13 * size);
+    if (lampsOn) {
+      for (const p of at.head) {
+        lamp(headLamps(), frame, p[0], p[1], p[2], 0.3 * size, 0.15 * size);
+        lamp(headGlows(), frame, p[0], p[1], p[2] + GLOW_OFFSET_M, HEAD_GLOW_M * size, HEAD_GLOW_M * size);
+      }
+      for (const p of at.brake) {
+        // A lit brake lamp covers its tail lamp.
+        if (!lit.brake) lamp(tailLamps(), frame, p[0], p[1], p[2], 0.28 * size, 0.13 * size);
+        lamp(tailGlows(), frame, p[0], p[1], p[2] - GLOW_OFFSET_M, TAIL_GLOW_M * size, TAIL_GLOW_M * size);
+      }
+    }
     const blink = blinkOn(t);
-    if (blink && lit.left) for (const p of at.left) lamp(indicatorLamps(), frame, p[0], p[1], p[2], 0.12 * size, 0.08 * size);
-    if (blink && lit.right) for (const p of at.right) lamp(indicatorLamps(), frame, p[0], p[1], p[2], 0.12 * size, 0.08 * size);
+    if (blink && lit.left) for (const p of at.left) indicator(frame, p, size);
+    if (blink && lit.right) for (const p of at.right) indicator(frame, p, size);
   };
 
   /**
@@ -726,7 +822,7 @@ export function createActorViews(map, assets, { detailSlots = 0 } = {}) {
    * @param {number} L Length.
    * @param {number} W Width.
    * @param {number} H Body height.
-   * @returns {{brake: number[][], left: number[][], right: number[][]}} Positions.
+   * @returns {LampTable} Positions.
    */
   const carLamps = (L, W, H) => carLampPositions(L, W, H, carLampsAt);
 
@@ -871,8 +967,9 @@ export function createActorViews(map, assets, { detailSlots = 0 } = {}) {
    * @param {string} id Wreck id.
    * @param {{x: number, z: number}} at Wreck point.
    * @param {[number, number, number]} paint Body paint of the wreck (or the keep sentinel).
+   * @param {number} scale Scale 0..1 about each piece's ground point.
    */
-  const drawDebris = (id, at, paint) => {
+  const drawDebris = (id, at, paint, scale) => {
     const seed = hashId(`${id}:debris`);
     for (let j = 0; j < DEBRIS_PER_WRECK; j += 1) {
       const d = debris[j % debris.length];
@@ -882,7 +979,7 @@ export function createActorViews(map, assets, { detailSlots = 0 } = {}) {
       const r = 0.8 + ((h >>> 16) / 0x10000) * 1.6;
       const minY = d.box ? d.box.min.y : 0;
       q.setFromAxisAngle(Y, angle * 1.7);
-      part.compose(v.set(at.x + Math.cos(angle) * r, -minY, at.z + Math.sin(angle) * r), q, s3.set(1, 1, 1));
+      part.compose(v.set(at.x + Math.cos(angle) * r, -minY * scale, at.z + Math.sin(angle) * r), q, s3.set(scale, scale, scale));
       target.push(part, paint, 1, keep);
     }
   };
@@ -910,10 +1007,79 @@ export function createActorViews(map, assets, { detailSlots = 0 } = {}) {
     }
   };
 
+  /**
+   * Draws a vehicle pose by its family, with the debris of a wreck.
+   * @param {ActorPose} pose Pose.
+   * @param {AgentState} st State.
+   * @param {DrawPose} draw Draw pose.
+   * @param {number} scale Vehicle scale 0..1 (fade in or out).
+   * @param {number} debrisScale Debris scale 0..1.
+   * @param {number} t Frame time.
+   */
+  const drawVehicle = (pose, st, draw, scale, debrisScale, t) => {
+    if (st.look.family === 'bike') drawBike(pose, st, draw, scale, t);
+    else if (st.look.family === 'bus') drawBus(pose, st, draw, scale, t);
+    else drawCar(pose, st, draw, scale, t);
+    if (st.wreck) drawDebris(pose.id, st.wreck, st.paintA, debrisScale);
+  };
+
+  /**
+   * Forgets the ids that left the frame; a wreck that left near the player starts fading out.
+   * @param {Frame} frame Frame of a new tick.
+   */
+  const dropLeft = (frame) => {
+    for (const [id, st] of agents) {
+      if (seen.has(id)) continue;
+      agents.delete(id);
+      const pose = st.last;
+      if (!pose || Math.hypot(pose.pos.x - frame.ego.pos.x, pose.pos.z - frame.ego.pos.z) > WRECK_FADE_RANGE_M) continue;
+      if (fading.length >= WRECK_FADE_SLOTS) fading.shift();
+      fading.push({ pose, st, from: frame.t });
+    }
+  };
+
+  /**
+   * Draws the fading wrecks and drops the finished ones.
+   * @param {number} t Frame time.
+   */
+  const drawFading = (t) => {
+    for (let i = fading.length - 1; i >= 0; i -= 1) {
+      const { pose, st, from } = fading[i];
+      const u = Math.max(0, (t - from) / WRECK_FADE_S);
+      if (u >= 1) {
+        fading.splice(i, 1);
+        continue;
+      }
+      const scale = Math.max(1e-3, 1 - smooth(u));
+      drawPose.x = pose.pos.x;
+      drawPose.y = 0;
+      drawPose.z = pose.pos.z;
+      drawPose.heading = pose.heading;
+      drawVehicle(pose, st, drawPose, scale, scale, t);
+    }
+  };
+
+  /** Forgets every id and fading wreck, and draws nothing until the next update. */
+  const reset = () => {
+    agents.clear();
+    seen.clear();
+    fading.length = 0;
+    fresh = true;
+    lastTick = -Infinity;
+    for (const s of sets.values()) {
+      s.begin();
+      s.end();
+    }
+  };
+
   return {
     group,
-    update(prev, frame, alpha, newTick) {
+    update(prev, frame, alpha, newTick, night = 0, rain = false) {
       const t = frame.t;
+      if (frame.tick < lastTick) reset();
+      lastTick = frame.tick;
+      lampsOn = rain || night > LAMPS_FROM_NIGHT;
+      for (const material of glowMaterials) material.opacity = GLOW_DAY + (GLOW_NIGHT - GLOW_DAY) * Math.min(1, Math.max(0, night));
       if (newTick) seen.clear();
       if (newTick && detailSlots > 0) rankDetail(frame);
       for (const s of sets.values()) s.begin();
@@ -923,7 +1089,9 @@ export function createActorViews(map, assets, { detailSlots = 0 } = {}) {
           seen.add(pose.id);
           st.distance += pose.speed * DT;
           if (pose.kind === 'pedestrian') st.walk += (pose.speed * DT * 2 * Math.PI) / STRIDE_M;
-          if ((pose.state === 'crashed' || pose.state === 'fallen') && !st.wreck) st.wreck = { x: pose.pos.x, z: pose.pos.z };
+          const wrecked = pose.state === 'crashed' || pose.state === 'fallen';
+          if (wrecked && !st.wreck) st.wreck = { x: pose.pos.x, z: pose.pos.z };
+          st.last = wrecked ? { ...pose, pos: { ...pose.pos } } : null;
           if (pose.state === 'moving') st.wreck = null;
         }
         const draw = interpolateActor(prev, frame, pose, alpha, drawPose);
@@ -931,28 +1099,17 @@ export function createActorViews(map, assets, { detailSlots = 0 } = {}) {
           pedestrians.get(pose.id)?.update(draw, pose.speed > 0 ? st.walk : 0, t);
           continue;
         }
-        const u = Math.min(1, Math.max(0, (t - st.fadeFrom) / FADE_S));
-        const fade = Math.max(1e-3, u * u * (3 - 2 * u));
-        if (st.look.family === 'bike') drawBike(pose, st, draw, fade, t);
-        else if (st.look.family === 'bus') drawBus(pose, st, draw, fade, t);
-        else drawCar(pose, st, draw, fade, t);
-        if (st.wreck) drawDebris(pose.id, st.wreck, st.paintA);
+        const fade = Math.max(1e-3, smooth(Math.min(1, Math.max(0, (t - st.fadeFrom) / FADE_S))));
+        drawVehicle(pose, st, draw, fade, 1, t);
       }
-      for (const s of sets.values()) s.end();
       if (newTick) {
-        for (const id of agents.keys()) if (!seen.has(id)) agents.delete(id);
+        dropLeft(frame);
         fresh = false;
       }
+      drawFading(t);
+      for (const s of sets.values()) s.end();
     },
-    reset() {
-      agents.clear();
-      seen.clear();
-      fresh = true;
-      for (const s of sets.values()) {
-        s.begin();
-        s.end();
-      }
-    },
+    reset,
     dispose() {
       disposed = true;
       for (const s of sets.values()) s.dispose();
@@ -965,27 +1122,72 @@ export function createActorViews(map, assets, { detailSlots = 0 } = {}) {
       vehiclePalette.dispose();
       brakeMaterial.dispose();
       indicatorMaterial.dispose();
+      indicatorGlowMaterial.dispose();
+      headMaterial.dispose();
+      tailMaterial.dispose();
+      for (const material of glowMaterials) material.dispose();
+      glowMap.dispose();
       lampQuad.dispose();
     },
   };
 }
+
+/** Glow quad sizes of a car's head and tail lamps and indicators, metres (design). */
+const HEAD_GLOW_M = 1.1;
+const TAIL_GLOW_M = 0.6;
+const INDICATOR_GLOW_M = 0.6;
+/** Front indicator centre below the head lamp centre, metres: more than half of both quads. */
+const INDICATOR_DROP_M = 0.14;
+/** How far a glow quad stands off its lamp, metres. */
+const GLOW_OFFSET_M = 0.03;
+/** Side of the glow texture, pixels. */
+const GLOW_PX = 32;
+
+/**
+ * Soft round glow: white with an alpha that falls from the centre to nothing at the edge.
+ * @returns {DataTexture} Texture.
+ */
+function glowTexture() {
+  const data = new Uint8Array(GLOW_PX * GLOW_PX * 4).fill(255);
+  const c = (GLOW_PX - 1) / 2;
+  for (let y = 0; y < GLOW_PX; y += 1) {
+    for (let x = 0; x < GLOW_PX; x += 1) {
+      const fall = Math.max(0, 1 - Math.hypot(x - c, y - c) / c);
+      data[(y * GLOW_PX + x) * 4 + 3] = Math.round(255 * fall * fall);
+    }
+  }
+  const texture = new DataTexture(data, GLOW_PX, GLOW_PX);
+  texture.magFilter = LinearFilter;
+  texture.minFilter = LinearFilter;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+/**
+ * Smoothstep of 0..1.
+ * @param {number} u Input 0..1.
+ * @returns {number} Eased 0..1.
+ */
+const smooth = (u) => u * u * (3 - 2 * u);
 
 /**
  * Car lamp positions in metres for a footprint and body height, written into `out`.
  * @param {number} L Length.
  * @param {number} W Width.
  * @param {number} H Body height.
- * @param {{brake: number[][], left: number[][], right: number[][]}} out Table of two `[x, y, z]`
- *   entries per group, overwritten.
- * @returns {{brake: number[][], left: number[][], right: number[][]}} `out`.
+ * @param {LampTable} out Table of two `[x, y, z]` entries per group, overwritten.
+ * @returns {LampTable} `out`.
  */
 export function carLampPositions(L, W, H, out) {
   const y = Math.min(1.0, H * 0.48);
-  const yFront = Math.min(0.75, H * 0.38);
+  const yHead = Math.min(0.78, H * 0.48);
+  const yFront = yHead - INDICATOR_DROP_M;
   const xb = W / 2 - 0.22;
   const xi = W / 2 - 0.08;
   const zr = -L / 2 - 0.03;
   const zf = L / 2 + 0.03;
+  setXyz(out.head[0], xb, yHead, zf);
+  setXyz(out.head[1], -xb, yHead, zf);
   setXyz(out.brake[0], xb, y, zr);
   setXyz(out.brake[1], -xb, y, zr);
   setXyz(out.left[0], xi, y + 0.13, zr);

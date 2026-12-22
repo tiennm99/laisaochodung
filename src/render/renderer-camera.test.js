@@ -9,6 +9,8 @@ import { COCKPIT_RIG, CHASE_FOV_DEG } from './scene.js';
 
 /** Scenes the fake WebGL renderer was asked to draw, with the camera of each draw. */
 const draws = /** @type {{scene: import('three').Scene, camera: import('three').PerspectiveCamera}[]} */ ([]);
+/** Sizes the fake WebGL renderer was given. */
+const sizes = /** @type {[number, number][]} */ ([]);
 
 // Node has no WebGL: a stand-in renderer records what it is asked to draw.
 vi.mock('three', async (importOriginal) => {
@@ -23,7 +25,13 @@ vi.mock('three', async (importOriginal) => {
 
     setPixelRatio() {}
 
-    setSize() {}
+    /**
+     * @param {number} w Width.
+     * @param {number} h Height.
+     */
+    setSize(w, h) {
+      sizes.push([w, h]);
+    }
 
     /**
      * @param {import('three').Scene} scene Scene.
@@ -67,6 +75,7 @@ const canvas = /** @type {HTMLCanvasElement} */ (
 
 afterEach(() => {
   draws.length = 0;
+  sizes.length = 0;
   vi.restoreAllMocks();
 });
 
@@ -246,6 +255,48 @@ describe('renderer camera modes', () => {
     expect(bodies).toBeGreaterThan(0);
     cockpit.dispose();
     view.dispose();
+  });
+
+  it('a resize redraws the last frame once at the new size, and leaves the canvas alone when the size is unchanged', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const vehicle = VEHICLES[0];
+    const start = MAP.route.start.pos;
+    const frames = buildFrames({ map: MAP, vehicle, path: [[start.x, start.z], [start.x + 1, start.z]], speed: 0, durationS: 0.1 });
+    const renderer = createRenderer(canvas, MAP, vehicle);
+    // Nothing drawn yet: the size is set, and there is nothing to redraw.
+    renderer.resize(1280, 720);
+    expect(sizes).toEqual([[1280, 720]]);
+    expect(draws).toHaveLength(0);
+    renderer.render(null, frames[0], 1);
+    expect(draws).toHaveLength(1);
+    // The same size again would only clear the canvas.
+    renderer.resize(1280, 720);
+    renderer.resize(1280.6, 720.2);
+    expect(sizes).toHaveLength(1);
+    expect(draws).toHaveLength(1);
+    renderer.resize(600, 1100);
+    expect(sizes).toEqual([[1280, 720], [600, 1100]]);
+    expect(draws).toHaveLength(2);
+    expect(draws[1].camera.aspect).toBeCloseTo(600 / 1100, 9);
+    renderer.dispose();
+    renderer.resize(800, 600);
+    expect(draws).toHaveLength(2);
+  });
+
+  it('lights the lamps of traffic from the frame environment', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const night = /** @type {GameMap} */ (json('public/maps/tutorial-03-ban-dem.json'));
+    const start = night.route.start.pos;
+    const [frame] = buildFrames({ map: night, vehicle: VEHICLES[0], path: [[start.x, start.z], [start.x + 1, start.z]], speed: 0, durationS: 0.1 });
+    const cars = frame.actors.filter((a) => a.kind !== 'pedestrian').length;
+    expect(cars).toBeGreaterThan(0);
+    const renderer = createRenderer(canvas, night, VEHICLES[0]);
+    renderer.render(null, frame, 1);
+    const heads = () => /** @type {import('three').InstancedMesh | undefined} */ (draws[draws.length - 1].scene.getObjectByName('lamp:head'));
+    expect(heads()?.count).toBe(2 * cars);
+    renderer.render(null, { ...frame, tick: frame.tick + 1, env: { ...frame.env, clockMin: 720, weather: 'clear' } }, 1);
+    expect(heads()?.visible).toBe(false);
+    renderer.dispose();
   });
 
   it('rejects an unknown mode while live', () => {
