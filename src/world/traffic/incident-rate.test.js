@@ -13,14 +13,14 @@ const PARAMS = JSON.parse(readFileSync(new URL('../../generated/traffic-params.j
 /** The ego parked off the road between the Pasteur junctions, so the ring keeps them full. */
 const EGO = Object.freeze({ pos: { x: -40, z: -120 }, heading: 2.4, speed: 0, lengthM: 4.5, widthM: 1.8 });
 
-// The band is checked over 50 seeds x 5 simulated minutes with TRAFFIC_LONG=1; the default suite
-// runs 12 seeds of the same length to stay fast.
+// The full check, run with TRAFFIC_LONG=1. The default suite checks the same band over the first 20
+// of these seeds in tests/scenarios/physics/traffic-incidents.test.js, so it skips this one.
 const { env } = process;
-const SEEDS = env.TRAFFIC_LONG ? 50 : 12;
+const SEEDS = 50;
 const MINUTES = 5;
 
 describe('NPC incident rate on osm-pasteur at full density', () => {
-  it(`stays inside incidentBand over ${SEEDS} seeds x ${MINUTES} min, every incident with a cause`, () => {
+  it.skipIf(!env.TRAFFIC_LONG)(`stays inside incidentBand over ${SEEDS} seeds x ${MINUTES} min, every incident with a cause`, () => {
     let incidents = 0;
     /** @type {string[]} */
     const uncaused = [];
@@ -36,6 +36,7 @@ describe('NPC incident rate on osm-pasteur at full density', () => {
       }
     }
     const perMin = incidents / (SEEDS * MINUTES);
+    console.log(`NPC incidents: ${incidents} over ${SEEDS * MINUTES} min, ${perMin.toFixed(3)} per minute`);
     expect(uncaused).toEqual([]);
     expect(perMin).toBeGreaterThanOrEqual(PARAMS.incidentBand.minPerMin);
     expect(perMin).toBeLessThanOrEqual(PARAMS.incidentBand.maxPerMin);

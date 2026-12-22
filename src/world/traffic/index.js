@@ -858,7 +858,11 @@ function computePhase(st, input, egoObs, scriptedObs, sc) {
     const limitKmh = edgeLimitKmh(e, st.isMoto[k] === 1 ? 'motorbike' : 'car');
     if (limitKmh !== null && v > limitKmh / 3.6) raise(st, k, FLAG.speeding);
     perceiveLeader(st, k, trueGap, pair[1], t, seen);
-    let gapGo = distracted(st, k, t) ? Infinity : trueGap - QUEUE_BUFFER_M;
+    // A rider level with it already (a neighbour riding inside the side clearance its speed asks
+    // for) is not capped: braking eases it back, and the contact guard keeps the bodies apart. A
+    // car is level with its leader only while moving into its lane, and waits there.
+    const beside = st.isMoto[k] === 1 && trueGap <= 0;
+    let gapGo = distracted(st, k, t) || beside ? Infinity : trueGap - QUEUE_BUFFER_M;
     let accGo = accel(st, k, v0, seen[0], seen[1]);
 
     // Exact perception of the ego, scripted actors, static obstacles and agents moving across.
