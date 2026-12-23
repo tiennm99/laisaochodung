@@ -356,7 +356,7 @@
   </div>
 {/snippet}
 
-<div class="relative h-screen w-screen overflow-hidden bg-stone-100 text-stone-900" data-testid="play-screen">
+<div class="play-screen relative h-screen w-screen overflow-hidden bg-stone-100 text-stone-900" data-testid="play-screen">
   <div class="absolute inset-0" data-testid="canvas-mount" {@attach attachCanvas}></div>
 
   {#if problem}

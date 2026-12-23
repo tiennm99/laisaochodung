@@ -45,6 +45,12 @@ body {
   outline-offset: 2px;
 }
 
+/* The driving controls fill a landscape phone from edge to edge, so the aboutme bubble (index.html)
+   stays off the play screen. */
+body:has(.play-screen) aboutme-widget {
+  display: none;
+}
+
 /* A lit indicator stays lit instead of blinking for players who ask for less motion. */
 @media (prefers-reduced-motion: reduce) {
   :root {

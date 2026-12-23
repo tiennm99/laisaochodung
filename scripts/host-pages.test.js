@@ -68,4 +68,14 @@ describe('preview headers', () => {
     const headers = allPathHeaders(readFileSync(new URL('../public/_headers', import.meta.url), 'utf8'));
     expect(headers['Content-Security-Policy']).toContain("default-src 'self'");
   });
+
+  it('allow the aboutme widget its hosts and its inline style, and no inline script', () => {
+    const headers = allPathHeaders(readFileSync(new URL('../public/_headers', import.meta.url), 'utf8'));
+    const policy = headers['Content-Security-Policy'].split('; ');
+    expect(policy).toContain("script-src 'self' 'wasm-unsafe-eval' https://cdn.jsdelivr.net/npm/@tiennm99/");
+    expect(policy).toContain("connect-src 'self' blob: https://aboutme.tiennm99.workers.dev");
+    expect(policy).toContain("img-src 'self' data: blob: https://avatars.githubusercontent.com");
+    expect(policy).toContain("style-src 'self'");
+    expect(policy).toContain("style-src-elem 'self' 'unsafe-inline'");
+  });
 });
